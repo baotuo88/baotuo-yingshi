@@ -2,6 +2,7 @@
 db.json
 .env
 /data
+/library-sync/
 android/.gradle/
 android/.kotlin/
 android/app/build/

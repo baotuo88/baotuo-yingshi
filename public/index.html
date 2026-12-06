@@ -8,6 +8,7 @@
     <meta name="referrer" content="no-referrer">
     <script src="/wechat-guard.js"></script>
     <script src="/brand-storage.js"></script>
+    <script src="/library-sync.js"></script>
     
     <!-- 网站描述和关键词 -->
     <title>宝拓影视 - 私人影视聚合平台 | 打造你的专属Netflix</title>
@@ -128,6 +129,25 @@
         </div>
 
         <div v-if="!searched">
+            <details v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" class="section-container text-light">
+                <summary>跨设备续播 · {{ syncInfo.unlinking ? '待解除' : syncInfo.linked ? '已开启' : '仅保存在本机' }}</summary>
+                <p class="mt-2 small">仅在同一站点的浏览器之间同步。开启后，影片名称、来源、集数、播放进度和收藏将上传至本站；未配对时只保存在本机。</p>
+                <p v-if="!syncAllowed">站点已关闭同步。</p>
+                <template v-if="!syncInfo.linked && !syncInfo.unlinking && syncAllowed">
+                    <label class="d-block mb-2"><input type="checkbox" v-model="syncConsent"> 我同意将本机观看记录和收藏上传到本站，并与配对设备共享。</label>
+                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncConsent || syncInfo.busy || syncAction" @click="syncCommand('create')">创建同步组</button>
+                    <div class="mt-2"><label>其他设备的配对码 <input v-model.trim="syncJoinCode" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="8 位数字" size="10"></label>
+                        <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncConsent || syncInfo.busy || syncAction || !/^\d{8}$/.test(syncJoinCode)" @click="syncCommand('join')">加入同步组</button></div>
+                </template>
+                <template v-if="syncInfo.linked">
+                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncAllowed || syncAction" @click="syncCommand('code')">生成一次性配对码</button>
+                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncAllowed || syncInfo.busy || syncAction" @click="syncCommand('refresh')">立即同步</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning" @click="syncCommand('unlink')">解除整组配对</button>
+                    <p class="mt-2" v-if="syncDisplayCode">配对码：<strong>{{ syncDisplayCode }}</strong>（{{ syncExpiry }} 前有效，仅分享给自己的设备）</p>
+                </template>
+                <button v-if="syncInfo.unlinking" type="button" class="btn btn-sm btn-outline-light" @click="syncCommand('unlink')">重试解除配对</button>
+                <p role="status" aria-live="polite" class="mt-2 small">{{ syncInfo.message }} <span v-if="syncInfo.pending">（待同步 {{ syncInfo.pending }} 项）</span></p>
+            </details>
             <!-- 继续观看 -->
             <div class="section-container animate__animated animate__fadeInUp" v-if="continueWatching.length > 0">
                 <div class="section-header">
@@ -994,6 +1014,8 @@
                     calendarDate: localDateIso(), calendarDateLabel: '', calendarReturnRoute: '/',
                     calendarMovies: [], calendarTv: [], calendarRequestSeq: 0,
                     androidApp: null,
+                    syncAllowed: false, syncConsent: false, syncAction: false, syncJoinCode: '', syncDisplayCode: '', syncExpiry: '',
+                    syncInfo: { linked: false, unlinking: false, busy: false, pending: 0, message: '' },
                     watchHistory: [], favorites: [], currentEpisode: null, currentEpisodeIndex: -1,
                     currentProgress: 0, currentDuration: 0, playerNotice: '',
                     pendingResume: null, pendingSeek: 0,
@@ -1024,6 +1046,7 @@
                 this.fetchAllLists();
                 this.fetchConfig();
                 this.loadLibrary();
+                this.initLibrarySync();
                 this.applyRoute();
                 
                 // 初始化热榜滑动功能
@@ -1033,6 +1056,7 @@
                 });
             },
             beforeUnmount() {
+                if (this.cleanupSync) this.cleanupSync();
                 document.removeEventListener('slid.bs.carousel', this.handleHeroSlide);
                 if (this.playerMessageHandler) window.removeEventListener('message', this.playerMessageHandler);
                 if (this.noticeTimer) clearTimeout(this.noticeTimer);
@@ -1746,6 +1770,8 @@
                         const data = await res.json();
                         this.cloudEnabled = Boolean(data.cloudEnabled);
                         this.liveEnabled = Boolean(data.liveEnabled);
+                        this.syncAllowed = data.librarySyncEnabled === true;
+                        if (this.librarySync) this.librarySync.setEnabled(this.syncAllowed);
                         this.androidApp = data.android || null;
                     } catch (e) { this.cloudEnabled = false; this.liveEnabled = false; }
                 },
@@ -1843,6 +1869,51 @@
                     this.watchHistory = read('baotuo_video_watch_history_v1');
                     this.favorites = read('baotuo_video_favorites_v1');
                 },
+                initLibrarySync() {
+                    if (!window.BaotuoLibrarySync) { this.syncAllowed = false; return; }
+                    const showError = e => { this.syncInfo.message = e.message || '同步失败，请重试'; };
+                    const sync = window.BaotuoLibrarySync.controller({ storage: window.BaotuoVideoStorage,
+                        local: () => ({ history: this.watchHistory, favorites: this.favorites }),
+                        apply: data => { this.watchHistory = data.history; this.favorites = data.favorites; this.saveLibrary(); },
+                        status: state => { this.syncInfo = { ...state, message: state.message || this.syncInfo.message };
+                            if (!state.linked) { this.syncDisplayCode = ''; this.syncConsent = false; } }
+                    });
+                    this.librarySync = sync;
+                    sync.setEnabled(this.syncAllowed);
+                    const refresh = () => { if (!document.hidden && navigator.onLine) {
+                        if (!this.syncAllowed && (this.syncInfo.linked || this.syncInfo.unlinking)) this.fetchConfig();
+                        else sync.refresh().catch(showError);
+                    } };
+                    const storage = e => { if (!e.key || e.key === window.BaotuoLibrarySync.STORAGE_KEY) sync.storageChanged(); };
+                    const timer = setInterval(refresh, 30000);
+                    window.addEventListener('online', refresh); document.addEventListener('visibilitychange', refresh);
+                    window.addEventListener('storage', storage);
+                    this.cleanupSync = () => { sync.stop(); clearInterval(timer); clearTimeout(this.syncCodeTimer);
+                        window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('storage', storage); };
+                    try { sync.start(); } catch (e) { showError(e); }
+                },
+                async syncCommand(action) {
+                    const sync = this.librarySync;
+                    if (!sync || (this.syncAction && action !== 'unlink')) return;
+                    if (action === 'unlink' && !this.syncInfo.unlinking && !window.confirm('解除后，组内所有设备将停止同步，各设备保留本机副本。确定解除？')) return;
+                    this.syncAction = true;
+                    try {
+                        if (action === 'create' || action === 'join') {
+                            await sync.pair(action, this.syncJoinCode, this.syncConsent);
+                            this.syncJoinCode = ''; await sync.refresh();
+                        } else if (action === 'code') {
+                            const { code, expiresAt } = await sync.code();
+                            this.syncDisplayCode = code; this.syncExpiry = new Date(expiresAt).toLocaleTimeString();
+                            clearTimeout(this.syncCodeTimer); this.syncCodeTimer = setTimeout(() => { this.syncDisplayCode = ''; }, Math.max(0, expiresAt - Date.now()));
+                        } else if (action === 'unlink') await sync.unlink();
+                        else await sync.refresh();
+                    } catch (e) { this.syncInfo.message = e.message || '同步失败，请重试'; }
+                    finally { this.syncAction = false; }
+                },
+                queueLibraryChange(kind, key, value) {
+                    try { if (this.librarySync) this.librarySync.changed(kind, key, value); }
+                    catch (e) { this.syncInfo.message = '无法保存待同步记录，请检查浏览器存储空间'; }
+                },
                 saveLibrary() {
                     try {
                         window.BaotuoVideoStorage.setItem('baotuo_video_watch_history_v1', JSON.stringify(this.watchHistory.slice(0, 40)));
@@ -1861,6 +1932,7 @@
                     })) : [];
                     return Object.assign({
                         key: this.libraryKey(source),
+                        year: group.year || '',
                         name: group.name || source.vod_name || '影片',
                         pic: group.pic || source.vod_pic || '',
                         site_key: source.site_key,
@@ -1890,15 +1962,15 @@
                     if (index >= 0) this.watchHistory.splice(index, 1);
                     this.watchHistory.unshift(entry);
                     this.watchHistory = this.watchHistory.slice(0, 40);
-                    this.saveLibrary();
+                    this.saveLibrary(); this.queueLibraryChange('history', entry.key, entry);
                 },
                 removeHistory(key) {
                     this.watchHistory = this.watchHistory.filter(item => item.key !== key);
-                    this.saveLibrary();
+                    this.saveLibrary(); this.queueLibraryChange('history', key, null);
                 },
                 removeFavorite(key) {
                     this.favorites = this.favorites.filter(item => item.key !== key);
-                    this.saveLibrary();
+                    this.saveLibrary(); this.queueLibraryChange('favorites', key, null);
                 },
                 toggleFavorite() {
                     if (!this.currentGroup || !this.currentSource) return;
@@ -1917,24 +1989,26 @@
                         this.favorites = this.favorites.slice(0, 80);
                         this.notifyPlayer('已加入收藏');
                     }
-                    this.saveLibrary();
+                    this.saveLibrary(); this.queueLibraryChange('favorites', key, this.favorites.find(item => item.key === key) || null);
                 },
                 resumeWatch(entry) {
                     if (!entry || !entry.site_key || !entry.vod_id) return;
                     const stored = Array.isArray(entry.sources) ? entry.sources.filter(item => item && item.site_key && item.vod_id) : [];
-                    const sources = stored.length ? stored : [{
+                    const sources = stored.slice();
+                    let source = sources.find(item => item.site_key === entry.site_key && String(item.vod_id) === String(entry.vod_id));
+                    if (!source) { source = {
                         site_key: entry.site_key,
                         site_name: entry.site_name || entry.site_key,
                         vod_id: entry.vod_id,
                         vod_name: entry.name || entry.vod_name || '影片',
                         vod_pic: entry.pic || '',
                         latency: 999
-                    }];
-                    const source = sources[0];
+                    }; sources.unshift(source); }
                     const group = {
                         name: entry.name || entry.vod_name || '影片',
                         pic: entry.pic || '',
-                        year: entry.year || '',
+                        // Older favorites recorded the year only in their movie:<name>|<year> key.
+                        year: entry.year || (String(entry.key).startsWith('movie:') ? String(entry.key).split('|').pop() : ''),
                         siteCount: new Set(sources.map(item => item.site_key)).size,
                         sourceCount: sources.length,
                         sources
@@ -1958,7 +2032,7 @@
                             .then(res => res.json())
                             .then(data => { if (data.ok) source.latency = data.latency; });
                     });
-                    const best = (resume && group.sources.find(source => source.site_key === resume.site_key)) || group.sources[0];
+                    const best = (resume && group.sources.find(source => source.site_key === resume.site_key && String(source.vod_id) === String(resume.vod_id))) || group.sources[0];
                     this.switchSource(best, { resume });
                     if (updateRoute !== false) {
                         setAppRoute(this.watchRoute(group, best, resume && resume.episodeIndex, resume && resume.progress));

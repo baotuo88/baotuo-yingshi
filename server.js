@@ -54,7 +54,7 @@ app.disable('x-powered-by');
 app.set('trust proxy', /^\d+$/.test(String(process.env.TRUST_PROXY || '').trim())
     ? Number(process.env.TRUST_PROXY)
     : (/^(1|true)$/i.test(String(process.env.TRUST_PROXY || '').trim()) ? 1 : false));
-app.use(bodyParser.json({ limit: '5mb' }));
+const librarySyncEnabled = process.env.LIBRARY_SYNC_ENABLED !== '0';
 
 function isApiPath(req) {
     return req.path === '/api' || req.path.startsWith('/api/') || req.path.startsWith('/tmdb/');
@@ -87,6 +87,13 @@ app.use((req, res, next) => {
     if (req.method === 'OPTIONS') return res.status(204).end();
     next();
 });
+
+// Mount before the general JSON parser: sync applies a smaller byte limit and
+// authenticates writes before buffering their bodies.
+app.use('/api/library-sync', require('./sync-library').createLibrarySyncRouter({
+    dir: path.join(DATA_DIR, 'library-sync'), enabled: librarySyncEnabled
+}));
+app.use(bodyParser.json({ limit: '5mb' }));
 
 function normalizeIp(value) {
     return String(value || '').replace(/^::ffff:/i, '').trim();
@@ -820,6 +827,7 @@ app.get('/api/config', (req, res) => {
     const liveSources = live.normalizeSources(db.settings.liveSources);
     res.json({
         cloudEnabled: Boolean(pansouBase()) && db.settings.pansouEnabled !== false,
+        librarySyncEnabled,
         tmdbConfigured: Boolean(tmdbState(db.settings).value),
         liveEnabled: db.settings.liveEnabled !== false,
         liveSourceCount: liveSources.filter(source => source.enabled !== false).length,

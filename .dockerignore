@@ -5,6 +5,7 @@
 node_modules
 npm-debug.log
 db.json
+library-sync
 data
 pansou-cache
 docs
