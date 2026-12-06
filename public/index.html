@@ -1,0 +1,2316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <!-- 核心：不发送 Referrer -->
+    <meta name="referrer" content="no-referrer">
+    <script src="/wechat-guard.js"></script>
+    <script src="/brand-storage.js"></script>
+    
+    <!-- 网站描述和关键词 -->
+    <title>宝拓影视 - 私人影视聚合平台 | 打造你的专属Netflix</title>
+    <meta name="description" content="宝拓影视 - 打造你的私人Netflix！聚合多个影视采集站，提供智能搜索、实时测速、全网资源聚合。支持电影、电视剧、动漫、综艺等海量内容，极速播放体验。">
+    <meta name="keywords" content="宝拓影视,影视搜索,电影,电视剧,动漫,综艺,全网聚合,在线播放,影视资源,视频聚合,Netflix,私人影院,影视站点聚合,智能搜索,实时测速">
+    <meta name="author" content="Minerchu">
+    <link rel="icon" href="/assets/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" href="/assets/baotuo-video-icon.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b0b0b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="宝拓影视">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.1.3/css/bootstrap.min.css"
+        integrity="sha512-GQGU0fMMi238uA+a/bdWJfpUGKUkBdgfFdgBm72SUQ6BeyWjoY/ton0tEjH+OSH9iP4Dfh+7HM0I9f5eR0L/4w=="
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"
+        integrity="sha512-c42qTSw/wPZ3/5LBzD+Bw5f7bSF2oxou6wEb+I/lqeaKV5FDIfMvvRp772y4jcJLKuGUOpbJMdg/BTl50fJYAw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"
+        integrity="sha512-Evv84Mr4kqVGRNSgIGL/F/aIDqQb7xQ2vcrdIwxfjThSH8CSR7PBEakCr51Ck+w+/U6swU2Im1vVX0SVk9ABhg=="
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+    <script src="/vendor/hls/hls.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.2.47/vue.global.prod.min.js"
+        integrity="sha512-Wn/yBJ4RQtrSFtq1z61/DM40a7VGN8wnyg8oVhWSZAZchTO9zS/l8Kw6bk32CYjS5VgProK4ujLRMqxEE/bUPQ=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.1.3/js/bootstrap.bundle.min.js"
+        integrity="sha512-pax4MlgXjHEPfCwcJLQhigY7+N8rt6bVvWLFyUMuxShv170X53TRzGPmPkZmGBhk+jikR8WBM4yl7A9WMHHqvg=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/pwa.js" defer></script>
+
+</head>
+
+<body>
+
+    <div id="app">
+
+        <nav class="navbar-custom" :class="{ 'scrolled': scrollY > 50 }">
+            <a class="brand" href="/" aria-label="宝拓影视 首页">
+                <img src="/assets/baotuo-video-icon.png" alt="">
+                <span>宝拓影视 <small>MAX</small></span>
+            </a>
+            <div class="nav-actions">
+                <a v-if="liveEnabled" href="/live" class="nav-live-link" aria-label="电视直播"><i class="fas fa-tv"></i> 直播</a>
+                <button id="pwa-install" class="pwa-install-btn" type="button" hidden><i class="fas fa-download"></i> 安装</button>
+                <a href="/admin.html" target="_blank" class="nav-admin-link" style="color:#888; text-decoration:none; font-size:12px;">Admin</a>
+            </div>
+        </nav>
+
+        <!-- 1. Hero Carousel -->
+        <div id="heroCarousel" ref="heroCarousel" class="carousel slide carousel-fade" data-bs-ride="carousel"
+            data-bs-interval="6000" v-if="!searched">
+            <div class="carousel-inner" v-if="heroList.length > 0">
+                <div class="carousel-item" v-for="(item, index) in heroList" :key="index"
+                    :class="{ active: index === 0 }">
+                    <picture class="hero-media" aria-hidden="true">
+                        <source media="(max-width: 768px)" :srcset="item.poster">
+                        <source media="(min-width: 1920px)" :srcset="item.backdropOriginal">
+                        <img class="hero-bg" :src="item.backdrop" alt="" draggable="false">
+                    </picture>
+                    <div class="hero-overlay">
+                        <div class="hero-content">
+                            <div class="hero-kicker">
+                                <span class="hero-rank">TOP {{ index + 1 }}</span>
+                                <span>{{ item.type === 'tv' ? '本周热门剧集' : '本周热门电影' }}</span>
+                            </div>
+                            <img v-if="item.logo" class="hero-logo" :src="item.logo" :alt="item.title"
+                                @error="clearHeroLogo(item)">
+                            <h1 v-else class="hero-title">{{ item.title }}</h1>
+                            <div class="hero-meta">
+                                <span v-if="item.rating > 0" class="hero-score"><i class="fas fa-star"></i> {{ item.rating.toFixed(1) }}</span>
+                                <span v-if="item.year">{{ item.year }}</span>
+                                <span class="hero-hd">HD</span>
+                                <span>{{ item.type === 'tv' ? '剧集' : '电影' }}</span>
+                            </div>
+                            <p class="hero-desc">{{ item.overview }}</p>
+                            <div class="hero-btns">
+                                <button class="btn-play" @click="autoSearch(item.title)"><i class="fas fa-play"></i> 播放</button>
+                                <button class="btn-info" @click="openTmdb(item, item.type)"><i
+                                        class="fas fa-info-circle"></i> 更多信息</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="carousel-indicators hero-indicators" v-if="heroList.length > 1">
+                <button v-for="(item, index) in heroList" :key="'dot-' + index" type="button"
+                    data-bs-target="#heroCarousel" :data-bs-slide-to="index"
+                    :class="{ active: index === heroIndex }" :aria-current="index === heroIndex ? 'true' : 'false'"
+                    :aria-label="'切换到第 ' + (index + 1) + ' 部'"></button>
+            </div>
+        </div>
+
+        <!-- 2. Search -->
+        <div class="search-section" :class="{ 'search-active': searched }">
+            <div class="search-box-wrapper">
+                <i class="fas fa-search search-icon" @click="doSearch"></i>
+                <input type="text" v-model="keyword" @keyup.enter="doSearch" class="search-input"
+                    placeholder="输入片名、剧集、演员...">
+            </div>
+        </div>
+
+        <div v-if="androidApp && androidApp.available && !searched" class="android-download-wrap">
+            <div class="android-download-card">
+                <div class="android-download-icon"><i class="fab fa-android"></i></div>
+                <div class="android-download-copy">
+                    <strong>{{ androidApp.name || '宝拓影视' }} Android 客户端</strong>
+                    <span>原生播放器 · 搜索 / 详情 / 网盘资源 · v{{ androidApp.version }}</span>
+                </div>
+                <a class="android-download-btn" :href="androidApp.downloadUrl" download>
+                    <i class="fas fa-download"></i> 下载 APK
+                </a>
+            </div>
+        </div>
+
+        <div v-if="!searched">
+            <!-- 继续观看 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="continueWatching.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-clock-rotate-left"></i> 继续观看</div>
+                </div>
+                <div class="hot-row library-row">
+                    <div class="hot-card library-card" v-for="entry in continueWatching" :key="'history-' + entry.key" @click="resumeWatch(entry)">
+                        <div class="poster-wrap">
+                            <img v-if="entry.pic" :src="entry.pic" referrerpolicy="no-referrer" loading="lazy">
+                            <div v-else class="poster-fallback"><i class="fas fa-film"></i></div>
+                            <div class="history-progress"><span :style="{ width: entry.percent + '%' }"></span></div>
+                            <div class="rating-badge history-badge">{{ entry.episodeName || '继续播放' }}</div>
+                        </div>
+                        <div class="movie-name">{{ entry.name }}</div>
+                        <div class="movie-date">{{ entry.site_name }} · 已看 {{ entry.percent }}%</div>
+                        <button class="library-remove" @click.stop="removeHistory(entry.key)" title="从继续观看移除"><i class="fas fa-xmark"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 我的收藏 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="favorites.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-heart"></i> 我的收藏</div>
+                </div>
+                <div class="hot-row library-row">
+                    <div class="hot-card library-card" v-for="entry in favorites" :key="'favorite-' + entry.key" @click="resumeWatch(entry)">
+                        <div class="poster-wrap">
+                            <img v-if="entry.pic" :src="entry.pic" referrerpolicy="no-referrer" loading="lazy">
+                            <div v-else class="poster-fallback"><i class="fas fa-film"></i></div>
+                            <div class="rating-badge history-badge"><i class="fas fa-heart"></i> 收藏</div>
+                        </div>
+                        <div class="movie-name">{{ entry.name }}</div>
+                        <div class="movie-date">{{ entry.site_name || '已收藏' }}</div>
+                        <button class="library-remove" @click.stop="removeFavorite(entry.key)" title="取消收藏"><i class="fas fa-xmark"></i></button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. TMDb Movies -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="movieList.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-film"></i> 全球震感·电影榜</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('movie', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('movie', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="movie">
+                    <div class="hot-card" v-for="item in movieList" :key="item.id" @click="openTmdb(item, 'movie')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
+                                item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.title }}</div>
+                        <div class="movie-date">{{ item.release_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. TMDb TV -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="tvList.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-tv"></i> 全球必追·剧集榜</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('tv', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('tv', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="tv">
+                    <div class="hot-card" v-for="item in tvList" :key="item.id" @click="openTmdb(item, 'tv')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
+                                item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.name }}</div>
+                        <div class="movie-date">{{ item.first_air_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. 华语强档 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="list_cn.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-dragon"></i> 华语强档·国产剧</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('cn', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('cn', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="cn">
+                    <div class="hot-card" v-for="item in list_cn" :key="item.id" @click="openTmdb(item, 'tv')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
+                                item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.name }}</div>
+                        <div class="movie-date">{{ item.first_air_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6. 日韩潮流 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="list_krjp.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-mask"></i> 日韩潮流·剧集/动漫</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('krjp', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('krjp', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="krjp">
+                    <div class="hot-card" v-for="item in list_krjp" :key="item.id" @click="openTmdb(item, 'tv')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{
+                                item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.name }}</div>
+                        <div class="movie-date">{{ item.first_air_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 7. 港台精选 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="list_hktw.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-location-dot"></i> 港台精选·华语电影</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('hktw', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('hktw', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="hktw">
+                    <div class="hot-card" v-for="item in list_hktw" :key="item.id" @click="openTmdb(item, 'movie')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.title }}</div>
+                        <div class="movie-date">{{ item.release_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8. 正在热映 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="nowPlayingList.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-ticket"></i> 正在热映·院线新片</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('nowplaying', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('nowplaying', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="nowplaying">
+                    <div class="hot-card" v-for="item in nowPlayingList" :key="item.id" @click="openTmdb(item, 'movie')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.title }}</div>
+                        <div class="movie-date">{{ item.release_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 9. 高分电影 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="topRatedList.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-award"></i> 高分典藏·口碑电影</div>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('toprated', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('toprated', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="toprated">
+                    <div class="hot-card" v-for="item in topRatedList" :key="item.id" @click="openTmdb(item, 'movie')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.title }}</div>
+                        <div class="movie-date">{{ item.release_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 10. 今日播出 -->
+            <div class="section-container animate__animated animate__fadeInUp" v-if="airingTodayList.length > 0">
+                <div class="section-header">
+                    <div class="section-line"></div>
+                    <div class="section-title"><i class="fas fa-calendar-day"></i> 今日播出·追剧日历</div>
+                    <button class="section-more" @click="openCalendar"><i class="fas fa-calendar-plus"></i> 完整日历</button>
+                    <div class="hot-row-nav">
+                        <button class="nav-btn nav-prev" @click="scrollHotRow('airing', 'prev')"><i class="fas fa-chevron-left"></i></button>
+                        <button class="nav-btn nav-next" @click="scrollHotRow('airing', 'next')"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="hot-row" data-section="airing">
+                    <div class="hot-card" v-for="item in airingTodayList" :key="item.id" @click="openTmdb(item, 'tv')">
+                        <div class="poster-wrap">
+                            <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                            <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ item.vote_average.toFixed(1) }}</div>
+                        </div>
+                        <div class="movie-name">{{ item.name }}</div>
+                        <div class="movie-date">{{ item.first_air_date?.split('-')[0] }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search Results -->
+        <div id="search-result-anchor" class="section-container" v-if="searched">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div class="section-header mb-0">
+                    <div class="section-line"></div>
+                    <div class="section-title">搜索结果</div>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @click="clearSearch">清除搜索 X</button>
+            </div>
+
+            <div class="result-tabs" v-if="!loading">
+                <button class="result-tab" :class="{ active: activeTab === 'video' }" @click="activeTab = 'video'">
+                    <i class="fas fa-film"></i> 影视资源 <span class="tab-count">{{ groupedList.length }}</span>
+                </button>
+                <button v-if="cloudEnabled" class="result-tab" :class="{ active: activeTab === 'cloud' }" @click="activeTab = 'cloud'">
+                    <i class="fas fa-cloud"></i> 网盘资源 <span class="tab-count">{{ cloudLoading ? '...' : cloudResults.length }}</span>
+                </button>
+            </div>
+            <div v-if="searchNotice && !loading" class="search-notice"><i class="fas fa-circle-info"></i> {{ searchNotice }}</div>
+
+            <div v-if="loading" class="text-center py-5">
+                <div class="spinner-border text-danger"></div>
+            </div>
+
+            <div class="result-grid" v-if="!loading && activeTab === 'video'">
+                <div class="result-card" v-for="group in groupedList" :key="group.key || group.name" @click="openSearchResult(group)">
+                    <div class="poster-wrap">
+                        <img v-if="!isFallback(group.name)" :src="finalPoster(group)" :key="finalPoster(group)"
+                            referrerpolicy="no-referrer" @error="handleImgError(group.name)" loading="lazy">
+                        <div v-else class="poster-fallback">
+                            <i class="fas fa-film mb-2 opacity-50"></i>
+                            <div style="font-size:12px; color:#999">{{ group.name }}</div>
+                        </div>
+                        <div class="rating-badge" style="background:var(--accent); color:#fff; border:none;">{{
+                            group.siteCount || group.sources.length }} 站</div>
+                    </div>
+                    <div class="movie-name">{{ group.name }}</div>
+                    <div class="result-meta">{{ group.sourceCount || group.sources.length }} 条线路<span v-if="group.year"> · {{ group.year }}</span></div>
+                </div>
+            </div>
+
+            <div v-if="!loading && activeTab === 'video' && groupedList.length === 0" class="text-center text-muted py-5">
+                未找到影视资源，请尝试更换关键词
+            </div>
+
+            <!-- 网盘资源 -->
+            <div v-if="!loading && activeTab === 'cloud'" class="cloud-panel">
+                <div v-if="cloudLoading" class="text-center py-4">
+                    <div class="spinner-border spinner-border-sm text-danger"></div>
+                    <div class="small text-muted mt-2">正在搜索网盘资源...</div>
+                </div>
+                <div v-else-if="cloudError" class="cloud-empty">{{ cloudError }}</div>
+                <div v-else-if="cloudResults.length === 0" class="cloud-empty">
+                    {{ cloudMessage || '未找到网盘资源，换个关键词试试' }}
+                </div>
+                <div v-else>
+                <div class="cloud-filters" v-if="cloudResults.length">
+                    <button class="cloud-filter" :class="{ active: cloudFilter === 'all' }" @click="cloudFilter = 'all'">全部 {{ cloudResults.length }}</button>
+                    <button class="cloud-filter" v-for="(count, type) in cloudTypes" :key="type" :class="{ active: cloudFilter === type }" @click="cloudFilter = type">
+                        {{ diskLabel(type) }} {{ count }}
+                    </button>
+                </div>
+                <div class="cloud-list">
+                    <div class="cloud-item" v-for="(item, idx) in filteredCloudResults" :key="idx">
+                        <div class="cloud-head">
+                            <span class="disk-badge" :class="'disk-' + item.type">{{ diskLabel(item.type) }}</span>
+                            <div class="cloud-title" :title="item.title">{{ item.title }}</div>
+                            <span class="cloud-date" v-if="item.datetime">{{ formatDate(item.datetime) }}</span>
+                        </div>
+                        <div class="cloud-content" v-if="item.content">{{ item.content }}</div>
+                        <div class="cloud-foot">
+                            <span class="cloud-tags" v-if="item.tags && item.tags.length">
+                                <span class="tag-mini" v-for="tag in item.tags" :key="tag">{{ tag }}</span>
+                            </span>
+                            <div class="cloud-actions">
+                                <button class="btn-copy" @click="copyCloudItem(item)">复制链接</button>
+                                <span v-if="item.password" class="pwd">提取码 <b>{{ item.password }}</b></span>
+                                <button v-if="item.password" class="btn-copy" @click="copyText(item.password)">复制</button>
+                                <a :href="item.url" target="_blank" rel="noopener noreferrer" class="btn-open">
+                                    打开链接 <i class="fas fa-arrow-up-right-from-square"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <div>kk爱吃王哥呆阿龟头 设计编写</div>
+            <div style="font-size:10px; margin-top:5px; opacity:0.5;">Data provided by TMDb &amp; Maccms APIs · <a href="/status" class="footer-link">服务状态</a></div>
+        </div>
+
+        <!-- ★★★ 播放详情页 (影院布局) ★★★ -->
+        <div class="detail-overlay" :class="{ active: showDetail }">
+            <div class="close-btn" @click="closeDetail"><i class="fas fa-times"></i></div>
+
+            <div class="player-layout" v-if="currentGroup">
+
+                <!-- 1. 顶部：标题栏 + 投屏 -->
+                <div class="video-header">
+                    <div>
+                        <h1 class="video-title">{{ currentGroup.name }}</h1>
+                        <div class="video-meta">
+                            正在播放: <span class="text-white fw-bold">{{ currentSource?.site_name }}</span>
+                        </div>
+                    </div>
+                    <div class="video-header-actions">
+                        <button class="btn-cast" :class="{ 'btn-cast-active': autoNextEnabled }" @click="toggleAutoNext">
+                            <i class="fas fa-forward-step"></i> {{ autoNextEnabled ? '自动连播' : '不连播' }}
+                        </button>
+                        <button class="btn-cast" :class="{ 'btn-cast-active': skipEditorOpen || skipMarkEnd > skipMarkStart }" @click="toggleSkipEditor">
+                            <i class="fas fa-scissors"></i> 片头跳过
+                        </button>
+                        <button class="btn-cast" :class="{ 'btn-cast-active': favoriteActive }" @click="toggleFavorite">
+                            <i class="fas" :class="favoriteActive ? 'fa-heart' : 'fa-heart-circle-plus'"></i>
+                            {{ favoriteActive ? '已收藏' : '收藏' }}
+                        </button>
+                        <button class="btn-cast" @click="castVideo">
+                            <i class="fas fa-tv"></i> 一键投屏
+                        </button>
+                    </div>
+                </div>
+
+                <div v-if="skipEditorOpen" class="skip-editor">
+                    <div>
+                        <div class="skip-editor-title">片头跳过</div>
+                        <div class="skip-editor-hint">按影片保存在当前浏览器，不会上传服务器</div>
+                    </div>
+                    <label class="skip-editor-field">开始
+                        <input type="number" min="0" step="1" v-model.number="skipMarkStart"> 秒
+                    </label>
+                    <button type="button" @click="setSkipPoint('start')">用当前时间</button>
+                    <label class="skip-editor-field">结束
+                        <input type="number" min="0" step="1" v-model.number="skipMarkEnd"> 秒
+                    </label>
+                    <button type="button" @click="setSkipPoint('end')">用当前时间</button>
+                    <label class="skip-editor-field"><input type="checkbox" v-model="skipMarkEnabled"> 自动跳过</label>
+                    <button type="button" class="primary" @click="saveSkipMarks">保存</button>
+                    <button type="button" @click="clearSkipMarks">清除</button>
+                </div>
+
+                <!-- 2. 中部：超大播放器 -->
+                <div class="player-box">
+                    <iframe ref="playerFrame" class="stream-player" title="宝拓影视 播放器"
+                        allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+                    <button v-if="skipIntroVisible" type="button" class="skip-intro-btn" @click="skipIntroNow">
+                        跳过片头 {{ formatClock(Math.max(0, skipMarkEnd - currentProgress)) }}
+                    </button>
+                    <div v-if="nextCountdown > 0" class="next-episode-card">
+                        <span>{{ nextCountdown }} 秒后播放下一集</span>
+                        <button type="button" @click="playNextNow">立即播放</button>
+                        <button type="button" class="secondary" @click="cancelAutoNext">取消</button>
+                    </div>
+                    <div v-if="playerNotice" class="player-notice">{{ playerNotice }}</div>
+                </div>
+
+                <!-- 3. 底部：控制面板 -->
+                <div class="controls-area">
+                    <!-- 线路选择 -->
+                    <div class="mb-4">
+                        <div class="panel-title">切换线路（PING 延迟）</div>
+                        <div class="source-list">
+                            <div v-for="source in currentGroup.sources" class="source-pill"
+                                :class="{ active: currentSource?.site_key === source.site_key }"
+                                @click="switchSource(source)">
+                                <span>{{ source.site_name }}</span>
+                                <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
+                                <span style="font-size:10px; opacity:0.6;">{{source.latency}}ms</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 选集列表 (全宽网格) -->
+                    <div>
+                        <div class="panel-title">选集播放</div>
+                        <div v-if="loadingDetail" class="text-center py-5 text-muted"><i
+                                class="fas fa-spinner fa-spin"></i> 加载中...</div>
+                        <div v-else class="ep-grid">
+                            <div v-for="(ep, index) in episodeList" class="ep-btn" :class="{ active: currentEpisodeIndex === index }"
+                                @click="play(ep.url, ep, index)">
+                                {{ ep.name }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- TMDb 详情面板 -->
+        <div class="tmdb-overlay" :class="{ active: tmdbOpen }" @click.self="closeTmdb">
+            <button class="close-btn" @click="closeTmdb" aria-label="关闭"><i class="fas fa-times"></i></button>
+            <div v-if="tmdbLoading" class="tmdb-loading">
+                <div class="spinner-border text-danger"></div>
+                <div class="mt-3">正在读取 TMDb 资料...</div>
+            </div>
+            <div v-else-if="tmdbError" class="tmdb-loading">{{ tmdbError }}</div>
+            <div v-else-if="tmdbInfo" class="tmdb-sheet">
+                <div class="tmdb-banner">
+                    <picture v-if="tmdbInfo.backdrop_path" class="tmdb-banner-media" aria-hidden="true">
+                        <source media="(max-width: 820px)" :srcset="tmdbImg(tmdbInfo.backdrop_path, 'w780')">
+                        <img :src="tmdbImg(tmdbInfo.backdrop_path, 'w1280')" alt="">
+                    </picture>
+                    <div class="tmdb-banner-shade"></div>
+                    <div class="tmdb-kind">{{ tmdbType === 'tv' ? '剧集' : '电影' }} · TMDb</div>
+                </div>
+                <div class="tmdb-content">
+                    <div class="tmdb-poster-col">
+                        <div class="tmdb-poster">
+                            <img v-if="tmdbInfo.poster_path" :src="tmdbImg(tmdbInfo.poster_path, 'w500')" :alt="tmdbTitleText(tmdbInfo)" loading="lazy">
+                            <div v-else class="tmdb-poster-empty"><i class="fas fa-film"></i></div>
+                        </div>
+                    </div>
+                    <div class="tmdb-info-col">
+                        <img v-if="tmdbLogo" class="tmdb-logo" :src="tmdbLogo" :alt="tmdbTitleText(tmdbInfo)"
+                            @error="tmdbLogo = ''">
+                        <h2 v-else class="tmdb-title">{{ tmdbTitleText(tmdbInfo) }}</h2>
+                        <div class="tmdb-tagline" v-if="tmdbInfo.tagline">{{ tmdbInfo.tagline }}</div>
+                        <div class="tmdb-meta">
+                            <span class="tmdb-score"><i class="fas fa-star"></i> {{ tmdbScoreText(tmdbInfo) }}</span>
+                            <span v-if="tmdbDateText(tmdbInfo)">{{ tmdbDateText(tmdbInfo) }}</span>
+                            <span v-if="tmdbRuntimeText(tmdbInfo)">{{ tmdbRuntimeText(tmdbInfo) }}</span>
+                            <span v-if="tmdbInfo.status">{{ tmdbInfo.status }}</span>
+                            <span v-if="tmdbAgeRating" class="tmdb-certification">{{ tmdbAgeRating }}</span>
+                        </div>
+                        <div class="tmdb-credit" v-if="tmdbCreditLine">{{ tmdbCreditLine }}</div>
+                        <div class="tmdb-genres" v-if="tmdbInfo.genres && tmdbInfo.genres.length">
+                            <span v-for="genre in tmdbInfo.genres" :key="genre.id">{{ genre.name }}</span>
+                        </div>
+                        <div class="tmdb-keywords" v-if="tmdbKeywords.length">
+                            <span v-for="keyword in tmdbKeywords" :key="keyword.id">{{ keyword.name }}</span>
+                        </div>
+                        <p class="tmdb-overview">{{ tmdbInfo.overview || 'TMDb 暂无中文简介。' }}</p>
+                        <div class="tmdb-source-note" v-if="tmdbSearchGroup">
+                            <i class="fas fa-link"></i> 已匹配「{{ tmdbSearchGroup.name }}」的 {{ tmdbSearchGroup.sources.length }} 条播放线路
+                        </div>
+                        <div class="tmdb-actions">
+                            <button v-if="tmdbSearchGroup" class="tmdb-action primary" @click="playTmdbGroup"><i class="fas fa-play"></i> 播放片源</button>
+                            <button class="tmdb-action" :class="{ primary: !tmdbSearchGroup }" @click="searchFromTmdb"><i class="fas fa-search"></i> 找片源</button>
+                            <a v-if="tmdbTrailer" :href="'https://www.youtube.com/watch?v=' + tmdbTrailer.key" target="_blank" rel="noopener noreferrer" class="tmdb-action"><i class="fab fa-youtube"></i> 看预告</a>
+                            <a v-if="tmdbInfo.homepage" :href="tmdbInfo.homepage" target="_blank" rel="noopener noreferrer" class="tmdb-action"><i class="fas fa-globe"></i> 官网</a>
+                            <a v-if="tmdbInfo.external_ids && tmdbInfo.external_ids.imdb_id" :href="'https://www.imdb.com/title/' + tmdbInfo.external_ids.imdb_id" target="_blank" rel="noopener noreferrer" class="tmdb-action">IMDb</a>
+                        </div>
+
+                        <div class="tmdb-block" v-if="tmdbCollectionParts.length">
+                            <h3>{{ tmdbInfo.belongs_to_collection && tmdbInfo.belongs_to_collection.name }}</h3>
+                            <div class="tmdb-rec-row">
+                                <div class="tmdb-rec-card" v-for="part in tmdbCollectionParts" :key="part.id" @click.stop="openTmdb(part, 'movie')">
+                                    <div class="tmdb-rec-poster">
+                                        <img v-if="part.poster_path" :src="tmdbImg(part.poster_path, 'w185')" :alt="tmdbTitleText(part)" loading="lazy">
+                                        <div v-else class="tmdb-rec-placeholder"><i class="fas fa-film"></i></div>
+                                    </div>
+                                    <div class="tmdb-rec-name">{{ tmdbTitleText(part) }}</div>
+                                    <div class="tmdb-rec-sub">{{ tmdbDateText(part) }}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="tmdb-block" v-if="tmdbKeyCrew.length">
+                            <h3>主创</h3>
+                            <div class="tmdb-crew-row">
+                                <button class="tmdb-crew-chip" v-for="person in tmdbKeyCrew" :key="person.credit_id || person.id" @click="openPerson(person)">
+                                    <span class="tmdb-crew-avatar">
+                                        <img v-if="person.profile_path" :src="tmdbImg(person.profile_path, 'w92')" :alt="person.name" loading="lazy">
+                                        <i v-else class="fas fa-user"></i>
+                                    </span>
+                                    <span class="tmdb-crew-copy"><b>{{ person.name }}</b><small>{{ person.job || person.known_for_department }}</small></span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="tmdb-block" v-if="tmdbCast.length">
+                            <h3>主要演员</h3>
+                            <div class="tmdb-cast-row">
+                                <div class="tmdb-cast-card" v-for="person in tmdbCast" :key="person.id || person.name" @click="openPerson(person)">
+                                    <div class="tmdb-cast-photo">
+                                        <img v-if="person.profile_path" :src="tmdbImg(person.profile_path, 'w185')" :alt="person.name" loading="lazy">
+                                        <i v-else class="fas fa-user"></i>
+                                    </div>
+                                    <div class="tmdb-cast-name">{{ person.name }}</div>
+                                    <div class="tmdb-cast-role">{{ person.character || person.roles?.[0]?.character || '' }}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="tmdb-block">
+                            <div class="tmdb-block-head">
+                                <h3>在哪儿看</h3>
+                                <select class="tmdb-region-select" v-model="tmdbRegion" @change="changeTmdbRegion">
+                                    <option v-for="opt in tmdbRegionOptions" :key="opt.code" :value="opt.code">{{ opt.name }}</option>
+                                </select>
+                            </div>
+                            <div v-if="tmdbProviderRows.length" class="tmdb-provider-groups">
+                                <div class="tmdb-provider-group" v-for="group in tmdbProviderRows" :key="group.label">
+                                    <div class="tmdb-provider-label">{{ group.label }}</div>
+                                    <div class="tmdb-provider-list">
+                                        <div class="tmdb-provider" v-for="provider in group.providers" :key="provider.provider_id">
+                                            <img :src="tmdbImg(provider.logo_path, 'w92')" :alt="provider.provider_name" loading="lazy">
+                                            <span>{{ provider.provider_name }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div v-else class="tmdb-no-provider">该地区暂无播放平台数据</div>
+                            <a v-if="tmdbProviders && tmdbProviders.link" :href="tmdbProviders.link" target="_blank" rel="noopener noreferrer" class="tmdb-provider-link">播放平台数据由 JustWatch 提供 <i class="fas fa-arrow-up-right-from-square"></i></a>
+                        </div>
+
+                        <div class="tmdb-block" v-if="tmdbRecommendations.length">
+                            <h3>相似推荐</h3>
+                            <div class="tmdb-rec-row">
+                                <div class="tmdb-rec-card" v-for="rec in tmdbRecommendations" :key="rec.id" @click.stop="openTmdb(rec, tmdbType)">
+                                    <div class="tmdb-rec-poster">
+                                        <img :src="tmdbImg(rec.poster_path, 'w185')" :alt="tmdbTitleText(rec)" loading="lazy">
+                                    </div>
+                                    <div class="tmdb-rec-name">{{ tmdbTitleText(rec) }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 人物页 -->
+        <div class="tmdb-overlay person-overlay" :class="{ active: personOpen }" @click.self="closePerson">
+            <button class="close-btn" @click="closePerson" aria-label="关闭"><i class="fas fa-times"></i></button>
+            <div v-if="personLoading" class="tmdb-loading">
+                <div class="spinner-border text-danger"></div>
+                <div class="mt-3">正在读取人物资料...</div>
+            </div>
+            <div v-else-if="personError" class="tmdb-loading">{{ personError }}</div>
+            <div v-else-if="personInfo" class="person-sheet">
+                <div class="person-hero">
+                    <img v-if="personInfo.profile_path" :src="tmdbImg(personInfo.profile_path, 'original')" alt="">
+                    <div class="person-hero-shade"></div>
+                    <div class="person-kind">人物 · TMDb</div>
+                </div>
+                <div class="person-body">
+                    <div class="person-profile">
+                        <img v-if="personInfo.profile_path" :src="tmdbImg(personInfo.profile_path, 'w342')" :alt="personInfo.name">
+                        <div v-else class="person-profile-empty"><i class="fas fa-user"></i></div>
+                    </div>
+                    <div class="person-main">
+                        <div class="person-kicker">{{ personInfo.known_for_department || '影视人物' }}</div>
+                        <h2>{{ personInfo.name }}</h2>
+                        <div class="person-meta">
+                            <span v-if="personInfo.birthday">出生于 {{ personInfo.birthday }}</span>
+                            <span v-if="personInfo.deathday">逝世于 {{ personInfo.deathday }}</span>
+                            <span v-if="personInfo.place_of_birth">{{ personInfo.place_of_birth }}</span>
+                        </div>
+                        <p class="person-bio">{{ personInfo.biography || 'TMDb 暂无中文简介。' }}</p>
+                        <div class="tmdb-actions">
+                            <a v-if="personInfo.homepage" :href="personInfo.homepage" target="_blank" rel="noopener noreferrer" class="tmdb-action"><i class="fas fa-globe"></i> 官网</a>
+                            <a v-if="personInfo.imdb_id" :href="'https://www.imdb.com/name/' + personInfo.imdb_id" target="_blank" rel="noopener noreferrer" class="tmdb-action">IMDb</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="person-filmography" v-if="personCredits.length">
+                    <div class="person-section-head">
+                        <h3>代表作品</h3>
+                        <span>按热度排序</span>
+                    </div>
+                    <div class="person-credit-grid">
+                        <button class="person-credit-card" v-for="credit in personCredits" :key="credit.media_type + '-' + credit.id" @click="openPersonTitle(credit)">
+                            <span class="person-credit-poster">
+                                <img v-if="credit.poster_path" :src="tmdbImg(credit.poster_path, 'w185')" :alt="tmdbTitleText(credit)" loading="lazy">
+                                <i v-else class="fas fa-film"></i>
+                            </span>
+                            <span class="person-credit-name">{{ tmdbTitleText(credit) }}</span>
+                            <span class="person-credit-meta">{{ tmdbDateText(credit) }}<template v-if="credit.character"> · {{ credit.character }}</template></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 完整追剧日历 -->
+        <div class="tmdb-overlay calendar-overlay" :class="{ active: calendarOpen }" @click.self="closeCalendar">
+            <button class="close-btn" @click="closeCalendar" aria-label="关闭"><i class="fas fa-times"></i></button>
+            <div class="calendar-sheet">
+                <div class="calendar-head">
+                    <div>
+                        <div class="calendar-kicker">TMDb · 追剧日历</div>
+                        <h2>电影与剧集上映时间</h2>
+                    </div>
+                    <div class="calendar-date-title">{{ calendarDateLabel }}</div>
+                </div>
+                <div class="calendar-days">
+                    <button v-for="day in calendarDays" :key="day.date" class="calendar-day" :class="{ active: day.date === calendarDate, today: day.isToday }" @click="selectCalendarDay(day.date)">
+                        <span>{{ day.weekday }}</span>
+                        <b>{{ day.day }}</b>
+                        <small>{{ day.month }}</small>
+                    </button>
+                </div>
+                <div v-if="calendarLoading" class="tmdb-loading calendar-loading">
+                    <div class="spinner-border text-danger"></div>
+                    <div class="mt-3">正在加载当天内容...</div>
+                </div>
+                <div v-else-if="calendarError" class="cloud-empty">{{ calendarError }}</div>
+                <div v-else class="calendar-content">
+                    <section class="calendar-section">
+                        <div class="person-section-head"><h3>电影</h3><span>{{ calendarMovies.length }} 部</span></div>
+                        <div v-if="calendarMovies.length" class="calendar-grid">
+                            <div class="hot-card" v-for="item in calendarMovies" :key="'movie-' + item.id" @click="openTmdb(item, 'movie')">
+                                <div class="poster-wrap">
+                                    <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                                    <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ (Number(item.vote_average) || 0).toFixed(1) }}</div>
+                                </div>
+                                <div class="movie-name">{{ item.title }}</div>
+                                <div class="movie-date">{{ tmdbDateText(item) }}</div>
+                            </div>
+                        </div>
+                        <div v-else class="calendar-empty">当天暂无电影上映数据</div>
+                    </section>
+                    <section class="calendar-section">
+                        <div class="person-section-head"><h3>剧集</h3><span>{{ calendarTv.length }} 部</span></div>
+                        <div v-if="calendarTv.length" class="calendar-grid">
+                            <div class="hot-card" v-for="item in calendarTv" :key="'tv-' + item.id" @click="openTmdb(item, 'tv')">
+                                <div class="poster-wrap">
+                                    <img :src="tmdbImg(item.poster_path, 'w300')" loading="lazy">
+                                    <div class="rating-badge"><i class="fas fa-star text-warning"></i> {{ (Number(item.vote_average) || 0).toFixed(1) }}</div>
+                                </div>
+                                <div class="movie-name">{{ item.name }}</div>
+                                <div class="movie-date">{{ tmdbDateText(item) }}</div>
+                            </div>
+                        </div>
+                        <div v-else class="calendar-empty">当天暂无剧集开播数据</div>
+                    </section>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp, reactive } = Vue;
+        // TMDb 由服务端 /tmdb 同源代理，前端不保存 Key 或反代域名
+        const TMDB_BASE_URL = "/tmdb/3";
+        const TMDB_IMG_URL = "/tmdb/t/p/w500";
+        const TMDB_BACKDROP_URL = "/tmdb/t/p/w1280";
+        const TMDB_BACKDROP_ORIGINAL_URL = "/tmdb/t/p/original";
+        const TMDB_POSTER_URL = "/tmdb/t/p/w780";
+        const TMDB_LOGO_URL = "/tmdb/t/p/w500";
+        const TMDB_REGION_OPTIONS = [
+            { code: 'CN', name: '中国大陆' },
+            { code: 'HK', name: '中国香港' },
+            { code: 'TW', name: '中国台湾' },
+            { code: 'AT', name: '奥地利' },
+            { code: 'US', name: '美国' },
+            { code: 'GB', name: '英国' },
+            { code: 'JP', name: '日本' },
+            { code: 'KR', name: '韩国' }
+        ];
+
+        function detectTmdbRegion() {
+            const region = String(navigator.language || 'zh-CN').split('-')[1] || 'CN';
+            return TMDB_REGION_OPTIONS.some(opt => opt.code === region.toUpperCase()) ? region.toUpperCase() : 'CN';
+        }
+
+        function localDateIso(date) {
+            const value = date || new Date();
+            return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+        }
+
+        function setAppRoute(url, replace = false) {
+            const target = url || '/';
+            if (window.location.pathname + window.location.search === target) return;
+            window.history[replace ? 'replaceState' : 'pushState']({ app: true }, '', target);
+        }
+
+        // 添加触摸滑动支持函数
+        function initHotRowSwipe() {
+            const hotRows = document.querySelectorAll('.hot-row');
+            const useNativeTouchScroll = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+            
+            hotRows.forEach(row => {
+                if (row.dataset.swipeBound === '1') return;
+                row.dataset.swipeBound = '1';
+
+                if (useNativeTouchScroll) {
+                    row.style.cursor = 'default';
+                    row.style.scrollSnapType = 'x proximity';
+                    return;
+                }
+
+                let isDown = false;
+                let startX;
+                let scrollLeft;
+                let velocity = 0;
+                let lastX = 0;
+                let lastTime = 0;
+                let startY = 0;
+                let isScrolling = false;
+                
+                row.addEventListener('mousedown', (e) => {
+                    isDown = true;
+                    startX = e.pageX - row.offsetLeft;
+                    scrollLeft = row.scrollLeft;
+                    lastX = e.pageX;
+                    lastTime = Date.now();
+                    velocity = 0;
+                    row.style.cursor = 'grabbing';
+                    row.style.scrollSnapType = 'none';
+                    row.classList.add('grabbing');
+                });
+                
+                row.addEventListener('mouseleave', () => {
+                    isDown = false;
+                    row.style.cursor = 'grab';
+                    row.style.scrollSnapType = 'x mandatory';
+                    row.classList.remove('grabbing');
+                });
+                
+                row.addEventListener('mouseup', () => {
+                    isDown = false;
+                    row.style.cursor = 'grab';
+                    row.style.scrollSnapType = 'x mandatory';
+                    row.classList.remove('grabbing');
+                    
+                    // 添加惯性滚动
+                    if (Math.abs(velocity) > 0.5) {
+                        const inertiaScroll = () => {
+                            if (Math.abs(velocity) > 0.1) {
+                                row.scrollLeft += velocity;
+                                velocity *= 0.95; // 摩擦力
+                                requestAnimationFrame(inertiaScroll);
+                            }
+                        };
+                        requestAnimationFrame(inertiaScroll);
+                    }
+                });
+                
+                row.addEventListener('mousemove', (e) => {
+                    if (!isDown) return;
+                    e.preventDefault();
+                    const x = e.pageX - row.offsetLeft;
+                    const walk = (x - startX) * 2; // 滚动速度倍数
+                    row.scrollLeft = scrollLeft - walk;
+                    
+                    // 计算速度
+                    const currentTime = Date.now();
+                    const timeDiff = currentTime - lastTime;
+                    if (timeDiff > 0) {
+                        velocity = (e.pageX - lastX) / timeDiff * 10;
+                    }
+                    lastX = e.pageX;
+                    lastTime = currentTime;
+                });
+                
+                // 触摸事件支持 - 改进版
+                row.addEventListener('touchstart', (e) => {
+                    isDown = true;
+                    isScrolling = false;
+                    startX = e.touches[0].pageX - row.offsetLeft;
+                    startY = e.touches[0].pageY;
+                    scrollLeft = row.scrollLeft;
+                    lastX = e.touches[0].pageX;
+                    lastTime = Date.now();
+                    velocity = 0;
+                    row.style.scrollSnapType = 'none';
+                });
+                
+                row.addEventListener('touchmove', (e) => {
+                    if (!isDown) return;
+                    
+                    const currentX = e.touches[0].pageX;
+                    const currentY = e.touches[0].pageY;
+                    const deltaX = Math.abs(currentX - startX);
+                    const deltaY = Math.abs(currentY - startY);
+                    
+                    // 如果垂直移动大于水平移动，则允许页面滚动
+                    if (deltaY > deltaX && deltaY > 10) {
+                        isScrolling = true;
+                        return;
+                    }
+                    
+                    if (isScrolling) return;
+                    
+                    e.preventDefault();
+                    const x = currentX - row.offsetLeft;
+                    const walk = (x - startX) * 2;
+                    row.scrollLeft = scrollLeft - walk;
+                    
+                    const currentTime = Date.now();
+                    const timeDiff = currentTime - lastTime;
+                    if (timeDiff > 0) {
+                        velocity = (currentX - lastX) / timeDiff * 10;
+                    }
+                    lastX = currentX;
+                    lastTime = currentTime;
+                });
+                
+                row.addEventListener('touchend', () => {
+                    if (!isDown) return;
+                    isDown = false;
+                    row.style.scrollSnapType = 'x mandatory';
+                    
+                    if (!isScrolling && Math.abs(velocity) > 0.5) {
+                        const inertiaScroll = () => {
+                            if (Math.abs(velocity) > 0.1) {
+                                row.scrollLeft += velocity;
+                                velocity *= 0.95;
+                                requestAnimationFrame(inertiaScroll);
+                            }
+                        };
+                        requestAnimationFrame(inertiaScroll);
+                    }
+                    isScrolling = false;
+                });
+                
+                // 设置初始样式
+                row.style.cursor = 'grab';
+                row.style.scrollSnapType = 'x mandatory';
+                row.style.scrollPadding = '0 20px';
+            });
+        }
+
+        createApp({
+            data() {
+                return {
+                    keyword: '', loading: false, searched: false, rawList: [], searchGroups: [], searchNotice: '',
+                    movieList: [], tvList: [], list_cn: [], list_krjp: [], list_hktw: [],
+                    nowPlayingList: [], topRatedList: [], airingTodayList: [],
+                    showDetail: false, currentGroup: null, currentSource: null,
+                    episodeList: [], currentUrl: '', loadingDetail: false,
+                    imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0,
+                    hotList: [],
+                    activeTab: 'video', cloudEnabled: false, liveEnabled: false, cloudLoading: false,
+                    cloudResults: [], cloudMessage: '', cloudError: '', cloudTypes: {}, cloudFilter: 'all',
+                    tmdbOpen: false, tmdbLoading: false, tmdbError: '', tmdbInfo: null, tmdbType: 'movie', tmdbLogo: '',
+                    tmdbCast: [], tmdbCrew: [], tmdbTrailer: null, tmdbRecommendations: [],
+                    tmdbProviderMap: {}, tmdbProviders: null, tmdbRegion: detectTmdbRegion(),
+                    tmdbRegionOptions: TMDB_REGION_OPTIONS, tmdbRequestSeq: 0,
+                    tmdbAgeRating: '', tmdbKeywords: [], tmdbCollectionParts: [],
+                    tmdbSearchGroup: null, tmdbReturnRoute: '/', tmdbSearchSeq: 0,
+                    personOpen: false, personLoading: false, personError: '', personInfo: null,
+                    personCredits: [], personRequestSeq: 0, personReturnRoute: '/',
+                    calendarOpen: false, calendarLoading: false, calendarError: '',
+                    calendarDate: localDateIso(), calendarDateLabel: '', calendarReturnRoute: '/',
+                    calendarMovies: [], calendarTv: [], calendarRequestSeq: 0,
+                    androidApp: null,
+                    watchHistory: [], favorites: [], currentEpisode: null, currentEpisodeIndex: -1,
+                    currentProgress: 0, currentDuration: 0, playerNotice: '',
+                    pendingResume: null, pendingSeek: 0,
+                    suppressPlayerErrorUntil: 0, lastHistorySave: 0, noticeTimer: null,
+                    playerMessageHandler: null,
+                    autoNextEnabled: true, nextCountdown: 0, autoNextTimer: null,
+                    skipEditorOpen: false, skipMarkStart: 0, skipMarkEnd: 0,
+                    skipMarkEnabled: true, skipMarks: {}, skipIntroVisible: false,
+                    skipAppliedForPlay: false
+                }
+            },
+            mounted() {
+                window.addEventListener('scroll', () => { this.scrollY = window.scrollY; });
+                window.addEventListener('popstate', () => this.applyRoute());
+                this.playerMessageHandler = event => this.onPlayerMessage(event);
+                window.addEventListener('message', this.playerMessageHandler);
+                document.addEventListener('slid.bs.carousel', this.handleHeroSlide);
+                window.addEventListener('keydown', (e) => {
+                    if (e.key !== 'Escape') return;
+                    if (this.skipEditorOpen) this.skipEditorOpen = false;
+                    else if (this.personOpen) this.closePerson();
+                    else if (this.calendarOpen) this.closeCalendar();
+                    else if (this.tmdbOpen) this.closeTmdb();
+                    else if (this.showDetail) this.closeDetail();
+                });
+                this.loadPlayerPrefs();
+                this.fetchHero();
+                this.fetchAllLists();
+                this.fetchConfig();
+                this.loadLibrary();
+                this.applyRoute();
+                
+                // 初始化热榜滑动功能
+                this.$nextTick(() => {
+                    initHotRowSwipe();
+                    this.initHotRowNavStates();
+                });
+            },
+            beforeUnmount() {
+                document.removeEventListener('slid.bs.carousel', this.handleHeroSlide);
+                if (this.playerMessageHandler) window.removeEventListener('message', this.playerMessageHandler);
+                if (this.noticeTimer) clearTimeout(this.noticeTimer);
+                this.cancelAutoNext();
+            },
+            computed: {
+                groupedList() {
+                    if (Array.isArray(this.searchGroups) && this.searchGroups.length) {
+                        return this.searchGroups;
+                    }
+                    const groups = {};
+                    this.rawList.forEach(item => {
+                        const name = item.vod_name;
+                        if (!groups[name]) groups[name] = { name: name, pic: item.vod_pic, sources: [] };
+                        const isDefault = (url) => !url || url.includes('mac_default') || url.includes('nopic');
+                        if (isDefault(groups[name].pic) && !isDefault(item.vod_pic)) groups[name].pic = item.vod_pic;
+                        if (isDefault(groups[name].pic)) this.handleImgError(name);
+
+                        groups[name].sources.push({
+                            ...item,
+                            latency: item.latency || 999
+                        });
+                    });
+                    return Object.values(groups).map(group => Object.assign(group, {
+                        siteCount: new Set(group.sources.map(item => item.site_key)).size,
+                        sourceCount: group.sources.length
+                    })).sort((a, b) => b.sources.length - a.sources.length);
+                },
+                continueWatching() {
+                    return this.watchHistory.filter(item => !item.finished).slice(0, 12);
+                },
+                filteredCloudResults() {
+                    if (this.cloudFilter === 'all') return this.cloudResults;
+                    return this.cloudResults.filter(item => item.type === this.cloudFilter);
+                },
+                favoriteActive() {
+                    if (!this.currentGroup) return false;
+                    const key = this.favoriteKey(this.currentGroup);
+                    return this.favorites.some(item => item.key === key);
+                },
+                tmdbProviderRows() {
+                    const providers = this.tmdbProviders || {};
+                    return [
+                        ['flatrate', '订阅'],
+                        ['free', '免费'],
+                        ['ads', '含广告'],
+                        ['rent', '租借'],
+                        ['buy', '购买']
+                    ].map(([key, label]) => ({
+                        label,
+                        providers: (providers[key] || []).filter(Boolean)
+                    })).filter(group => group.providers.length);
+                },
+                tmdbCreditLine() {
+                    if (!this.tmdbInfo) return '';
+                    const names = [];
+                    (this.tmdbInfo.created_by || []).forEach(person => names.push(person.name));
+                    this.tmdbCrew
+                        .filter(person => ['Director', 'Creator', 'Screenplay', 'Writer'].includes(person.job))
+                        .forEach(person => names.push(person.name));
+                    const unique = [...new Set(names.filter(Boolean))];
+                    return unique.length ? '主创：' + unique.slice(0, 6).join('、') : '';
+                },
+                tmdbKeyCrew() {
+                    const priority = ['Director', 'Creator', 'Screenplay', 'Writer', 'Story'];
+                    const seen = new Set();
+                    return this.tmdbCrew
+                        .filter(person => person && person.id && priority.includes(person.job))
+                        .filter(person => {
+                            if (seen.has(person.id)) return false;
+                            seen.add(person.id);
+                            return true;
+                        })
+                        .sort((a, b) => priority.indexOf(a.job) - priority.indexOf(b.job))
+                        .slice(0, 8);
+                },
+                calendarDays() {
+                    const selected = new Date(this.calendarDate + 'T12:00:00');
+                    const today = localDateIso();
+                    const start = new Date(selected.getTime());
+                    start.setDate(start.getDate() - 1);
+                    return Array.from({ length: 7 }, (_, index) => {
+                        const day = new Date(start.getTime());
+                        day.setDate(day.getDate() + index);
+                        const date = localDateIso(day);
+                        return {
+                            date,
+                            day: String(day.getDate()).padStart(2, '0'),
+                            month: (day.getMonth() + 1) + '月',
+                            weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day.getDay()],
+                            isToday: date === today
+                        };
+                    });
+                }
+            },
+            methods: {
+                getLatencyClass(ms) { return ms < 500 ? 'dot-green' : (ms < 2000 ? 'dot-yellow' : 'dot-red'); },
+                tmdbImg(path, size = 'w300') { return path ? `/tmdb/t/p/${size}${path}` : ''; },
+                tmdbTitleText(item) { return item ? (item.title || item.name || '未命名') : ''; },
+                tmdbDateText(item) {
+                    const value = item && (item.release_date || item.first_air_date);
+                    return value ? String(value).slice(0, 10) : '';
+                },
+                tmdbRuntimeText(item) {
+                    if (!item) return '';
+                    if (item.runtime) return item.runtime + ' 分钟';
+                    if (item.episode_run_time && item.episode_run_time.length) return '单集 ' + item.episode_run_time[0] + ' 分钟';
+                    if (item.number_of_seasons) return item.number_of_seasons + ' 季 · ' + (item.number_of_episodes || 0) + ' 集';
+                    return '';
+                },
+                tmdbScoreText(item) {
+                    const score = Number(item && item.vote_average) || 0;
+                    return score > 0 ? score.toFixed(1) : '暂无';
+                },
+                tmdbCertification(data, type) {
+                    const results = type === 'tv'
+                        ? data.content_ratings && data.content_ratings.results
+                        : data.release_dates && data.release_dates.results;
+                    if (!Array.isArray(results)) return '';
+                    const region = results.find(item => item.iso_3166_1 === this.tmdbRegion);
+                    if (!region) return '';
+                    if (type === 'tv') return region.rating || '';
+                    const ratings = Array.isArray(region.release_dates) ? region.release_dates : [];
+                    return ratings.map(item => item.certification).find(Boolean) || '';
+                },
+                tmdbKeywordList(data) {
+                    const keywords = data.keywords || {};
+                    const list = keywords.keywords || keywords.results || [];
+                    return Array.isArray(list) ? list.slice(0, 10) : [];
+                },
+                tmdbSearchName(name) {
+                    const cleaned = String(name || '')
+                        .replace(/[\[\(（【][^\]\)）】]*[\]\)）】]/g, ' ')
+                        .replace(/第[0-9一二三四五六七八九十]+[季部]/g, ' ')
+                        .replace(/(?:19|20)\d{2}.*$/g, ' ')
+                        .replace(/(?:HD|BD|4K|1080P|720P|TC|TS|国语|粤语|中字|高清|普通话|完整版|未删减|蓝光|WEB[- ]?DL).*$/gi, ' ')
+                        .replace(/[._]+/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                    return cleaned || String(name || '').trim();
+                },
+                tmdbSearchQueries(name) {
+                    const cleaned = this.tmdbSearchName(name);
+                    const queries = [];
+                    const add = (query) => {
+                        const value = String(query || '').replace(/\s+/g, ' ').trim();
+                        if (value.length > 1 && !queries.includes(value)) queries.push(value);
+                    };
+                    add(cleaned);
+                    const numbered = cleaned.match(/^(.+?)\s*\d+/);
+                    if (numbered) add(numbered[1]);
+                    add(cleaned.replace(/([\p{L}])[0-9]+(?=[\p{L}])/gu, '$1'));
+                    return queries.slice(0, 3);
+                },
+                normalizeTmdbTitle(name) {
+                    return String(name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+                },
+                tmdbBigramOverlap(left, right) {
+                    const a = this.normalizeTmdbTitle(left);
+                    const b = this.normalizeTmdbTitle(right);
+                    if (!a || !b) return 0;
+                    if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+                    const grams = (text) => {
+                        const set = new Set();
+                        for (let i = 0; i < text.length - 1; i++) set.add(text.slice(i, i + 2));
+                        return set;
+                    };
+                    const bGrams = grams(b);
+                    let overlap = 0;
+                    grams(a).forEach(gram => { if (bGrams.has(gram)) overlap++; });
+                    return overlap;
+                },
+                async findTmdbForSearch(name) {
+                    const queries = this.tmdbSearchQueries(name);
+                    if (!queries.length) return null;
+                    const target = this.tmdbSearchName(name);
+                    const base = this.normalizeTmdbTitle(target);
+                    const year = (String(name || '').match(/(?:19|20)\d{2}/) || [])[0] || '';
+                    const results = [];
+                    for (const query of queries) {
+                        try {
+                            const res = await fetch(`${TMDB_BASE_URL}/search/multi?query=${encodeURIComponent(query)}&language=zh-CN`);
+                            if (!res.ok) continue;
+                            const data = await res.json();
+                            const valid = (data.results || []).filter(item =>
+                                item.poster_path && (item.media_type === 'movie' || item.media_type === 'tv')
+                            );
+                            results.push(...valid);
+                            if (valid.length) break;
+                        } catch (error) { }
+                    }
+                    const unique = new Map(results.map(item => [`${item.media_type}:${item.id}`, item]));
+                    const candidates = [...unique.values()].map(item => {
+                        const title = this.normalizeTmdbTitle(this.tmdbTitleText(item));
+                        const date = String(item.release_date || item.first_air_date || '');
+                        let score = 0;
+                        if (title && title === base) {
+                            score += 160;
+                        } else if (title && (title.includes(base) || base.includes(title))) {
+                            const shorter = Math.min(title.length, base.length);
+                            const longer = Math.max(title.length, base.length);
+                            if (longer && shorter / longer >= 0.6) score += 80;
+                        }
+                        score += this.tmdbBigramOverlap(target, title) * 8;
+                        if (year && date.startsWith(year)) score += 40;
+                        score += Math.min(20, Math.log10(Number(item.popularity || 1) + 1) * 5);
+                        return { item, score };
+                    }).sort((a, b) => b.score - a.score);
+                    return candidates.length ? candidates[0].item : null;
+                },
+                async openSearchResult(group) {
+                    if (!group || !Array.isArray(group.sources) || !group.sources.length) return;
+                    const seq = ++this.tmdbSearchSeq;
+                    this.tmdbSearchGroup = group;
+                    this.tmdbReturnRoute = this.searched && this.keyword
+                        ? '/search?wd=' + encodeURIComponent(this.keyword)
+                        : '/';
+                    this.tmdbOpen = true;
+                    this.tmdbLoading = true;
+                    this.tmdbError = '';
+                    document.body.classList.add('tmdb-open');
+                    const found = await this.findTmdbForSearch(group.name);
+                    if (!this.tmdbOpen || seq !== this.tmdbSearchSeq) return;
+                    if (!found) {
+                        this.closeTmdb(false);
+                        this.openDetail(group);
+                        return;
+                    }
+                    const type = found.media_type === 'tv' || found.first_air_date ? 'tv' : 'movie';
+                    const ok = await this.openTmdb(found, type, group);
+                    if (!ok && seq === this.tmdbSearchSeq) {
+                        this.closeTmdb(false);
+                        this.openDetail(group);
+                    }
+                },
+                async openTmdb(item, type = 'movie', sourceGroup = null, updateRoute = true) {
+                    const id = Number(item && item.id);
+                    if (!id) return false;
+                    if (this.calendarOpen) this.closeCalendar(false);
+                    if (this.personOpen) this.closePerson(false);
+                    const nextType = type === 'tv' ? 'tv' : 'movie';
+                    const seq = ++this.tmdbRequestSeq;
+                    this.tmdbSearchGroup = sourceGroup || null;
+                    if (!sourceGroup) this.tmdbReturnRoute = '/';
+                    if (updateRoute !== false) setAppRoute(`/title/${nextType}/${id}`);
+                    this.tmdbOpen = true;
+                    this.tmdbLoading = true;
+                    this.tmdbError = '';
+                    this.tmdbInfo = null;
+                    this.tmdbType = nextType;
+                    this.tmdbLogo = '';
+                    this.tmdbCast = [];
+                    this.tmdbCrew = [];
+                    this.tmdbTrailer = null;
+                    this.tmdbRecommendations = [];
+                    this.tmdbProviderMap = {};
+                    this.tmdbProviders = null;
+                    this.tmdbAgeRating = '';
+                    this.tmdbKeywords = [];
+                    this.tmdbCollectionParts = [];
+                    document.body.classList.add('tmdb-open');
+
+                    const append = nextType === 'tv'
+                        ? 'credits,videos,watch%2Fproviders,recommendations,external_ids,content_ratings,keywords,images'
+                        : 'credits,videos,watch%2Fproviders,recommendations,external_ids,release_dates,keywords,images';
+                    try {
+                        const res = await fetch(`${TMDB_BASE_URL}/${nextType}/${id}?language=zh-CN&append_to_response=${append}&include_video_language=zh-CN%2Cen%2Cnull&include_image_language=zh,en,ja,null`);
+                        if (!res.ok) throw new Error('TMDb request failed: ' + res.status);
+                        const data = await res.json();
+                        if (seq !== this.tmdbRequestSeq) return false;
+
+                        this.tmdbInfo = data;
+                        this.tmdbLogo = this.pickTmdbLogo(data.images && data.images.logos);
+                        this.tmdbCast = ((data.credits && data.credits.cast) || []).slice(0, 12);
+                        this.tmdbCrew = (data.credits && data.credits.crew) || [];
+                        this.tmdbAgeRating = this.tmdbCertification(data, nextType);
+                        this.tmdbKeywords = this.tmdbKeywordList(data);
+
+                        const videos = ((data.videos && data.videos.results) || [])
+                            .filter(video => video.site === 'YouTube' && video.key);
+                        this.tmdbTrailer = videos.find(video => video.type === 'Trailer' && video.official)
+                            || videos.find(video => video.type === 'Trailer')
+                            || videos.find(video => video.type === 'Teaser')
+                            || null;
+
+                        this.tmdbRecommendations = ((data.recommendations && data.recommendations.results) || [])
+                            .filter(rec => rec.id !== id && rec.poster_path)
+                            .slice(0, 12);
+
+                        this.tmdbProviderMap = (data['watch/providers'] && data['watch/providers'].results) || {};
+                        this.syncTmdbProviders();
+
+                        if (data.belongs_to_collection && data.belongs_to_collection.id) {
+                            this.loadTmdbCollection(data.belongs_to_collection, seq);
+                        }
+                        return true;
+                    } catch (error) {
+                        if (seq !== this.tmdbRequestSeq) return false;
+                        this.tmdbError = 'TMDb 资料加载失败，请稍后重试。';
+                        return false;
+                    } finally {
+                        if (seq === this.tmdbRequestSeq) this.tmdbLoading = false;
+                    }
+                },
+                async loadTmdbCollection(collection, seq) {
+                    try {
+                        const res = await fetch(`${TMDB_BASE_URL}/collection/${collection.id}?language=zh-CN`);
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (seq !== this.tmdbRequestSeq) return;
+                        this.tmdbCollectionParts = (data.parts || [])
+                            .filter(part => part.id && part.poster_path)
+                            .sort((a, b) => String(a.release_date || '').localeCompare(String(b.release_date || '')))
+                            .slice(0, 12);
+                    } catch (error) {
+                        if (seq === this.tmdbRequestSeq) this.tmdbCollectionParts = [];
+                    }
+                },
+                async openPerson(person, updateRoute = true) {
+                    const id = Number(person && person.id);
+                    if (!id) return;
+                    const seq = ++this.personRequestSeq;
+                    const currentRoute = window.location.pathname + window.location.search;
+                    if (!currentRoute.startsWith('/person/')) this.personReturnRoute = currentRoute || '/';
+                    if (updateRoute !== false) setAppRoute('/person/' + id);
+                    this.personOpen = true;
+                    this.personLoading = true;
+                    this.personError = '';
+                    this.personInfo = null;
+                    this.personCredits = [];
+                    document.body.classList.add('tmdb-open');
+                    try {
+                        const res = await fetch(`${TMDB_BASE_URL}/person/${id}?language=zh-CN&append_to_response=combined_credits,external_ids,images&include_image_language=zh,en,ja,null`);
+                        if (!res.ok) throw new Error('TMDb person request failed: ' + res.status);
+                        const data = await res.json();
+                        if (seq !== this.personRequestSeq) return;
+                        data.imdb_id = data.external_ids && data.external_ids.imdb_id || '';
+                        this.personInfo = data;
+                        const credits = data.combined_credits || {};
+                        const seen = new Set();
+                        this.personCredits = [...(credits.cast || []), ...(credits.crew || [])]
+                            .filter(item => item && item.id && item.poster_path && (item.media_type === 'movie' || item.media_type === 'tv'))
+                            .filter(item => {
+                                const key = item.media_type + ':' + item.id;
+                                if (seen.has(key)) return false;
+                                seen.add(key);
+                                return true;
+                            })
+                            .sort((a, b) => Number(b.popularity || 0) - Number(a.popularity || 0))
+                            .slice(0, 24);
+                    } catch (error) {
+                        if (seq === this.personRequestSeq) this.personError = '人物资料加载失败，请稍后再试。';
+                    } finally {
+                        if (seq === this.personRequestSeq) this.personLoading = false;
+                    }
+                },
+                closePerson(updateRoute = true) {
+                    this.personRequestSeq += 1;
+                    this.personOpen = false;
+                    this.personLoading = false;
+                    if (!this.tmdbOpen && !this.calendarOpen) document.body.classList.remove('tmdb-open');
+                    if (updateRoute !== false) {
+                        const route = this.tmdbOpen && this.tmdbInfo
+                            ? `/title/${this.tmdbType}/${this.tmdbInfo.id}`
+                            : (this.personReturnRoute || '/');
+                        setAppRoute(route);
+                    }
+                },
+                openPersonTitle(credit) {
+                    if (!credit || !credit.id) return;
+                    this.closePerson(false);
+                    const type = credit.media_type === 'tv' || (!credit.title && credit.first_air_date) ? 'tv' : 'movie';
+                    this.openTmdb({ id: credit.id }, type);
+                },
+                openCalendar(updateRoute = true) {
+                    if (this.showDetail) this.closeDetail(false);
+                    if (this.personOpen) this.closePerson(false);
+                    if (this.tmdbOpen) this.closeTmdb(false);
+                    const currentRoute = window.location.pathname + window.location.search;
+                    if (!currentRoute.startsWith('/calendar')) this.calendarReturnRoute = currentRoute || '/';
+                    this.calendarOpen = true;
+                    document.body.classList.add('tmdb-open');
+                    if (updateRoute !== false) setAppRoute('/calendar?date=' + this.calendarDate);
+                    this.loadCalendarDay(this.calendarDate);
+                },
+                closeCalendar(updateRoute = true) {
+                    this.calendarRequestSeq += 1;
+                    this.calendarOpen = false;
+                    this.calendarLoading = false;
+                    if (!this.tmdbOpen && !this.personOpen) document.body.classList.remove('tmdb-open');
+                    if (updateRoute !== false) setAppRoute(this.calendarReturnRoute || '/');
+                },
+                selectCalendarDay(date) {
+                    if (!date || date === this.calendarDate) return;
+                    this.calendarDate = date;
+                    setAppRoute('/calendar?date=' + date);
+                    this.loadCalendarDay(date);
+                },
+                async loadCalendarDay(date) {
+                    const value = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : localDateIso();
+                    const seq = ++this.calendarRequestSeq;
+                    this.calendarDate = value;
+                    this.calendarLoading = true;
+                    this.calendarError = '';
+                    this.calendarMovies = [];
+                    this.calendarTv = [];
+                    const parsed = new Date(value + 'T12:00:00');
+                    this.calendarDateLabel = parsed.getFullYear() + '年' + (parsed.getMonth() + 1) + '月' + parsed.getDate() + '日 · '
+                        + ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][parsed.getDay()];
+                    const common = 'language=zh-CN&sort_by=popularity.desc&include_adult=false&page=1';
+                    const load = async (path) => {
+                        const res = await fetch(TMDB_BASE_URL + path);
+                        if (!res.ok) throw new Error('TMDb ' + res.status);
+                        const data = await res.json();
+                        return (data.results || []).filter(item => item && item.id && item.poster_path);
+                    };
+                    try {
+                        const [movies, tv] = await Promise.all([
+                            load(`/discover/movie?${common}&primary_release_date.gte=${value}&primary_release_date.lte=${value}`),
+                            load(`/discover/tv?${common}&first_air_date.gte=${value}&first_air_date.lte=${value}`)
+                        ]);
+                        if (seq !== this.calendarRequestSeq) return;
+                        this.calendarMovies = movies.slice(0, 24);
+                        this.calendarTv = tv.slice(0, 24);
+                    } catch (error) {
+                        if (seq === this.calendarRequestSeq) this.calendarError = '日历加载失败，请稍后再试。';
+                    } finally {
+                        if (seq === this.calendarRequestSeq) this.calendarLoading = false;
+                    }
+                },
+                closeTmdb(updateRoute = true) {
+                    this.tmdbRequestSeq += 1;
+                    this.tmdbSearchSeq += 1;
+                    this.tmdbOpen = false;
+                    this.tmdbLoading = false;
+                    if (!this.personOpen && !this.calendarOpen) document.body.classList.remove('tmdb-open');
+                    if (updateRoute !== false) setAppRoute(this.tmdbReturnRoute || '/');
+                },
+                changeTmdbRegion() {
+                    this.syncTmdbProviders();
+                    if (this.tmdbInfo) this.tmdbAgeRating = this.tmdbCertification(this.tmdbInfo, this.tmdbType);
+                },
+                syncTmdbProviders() {
+                    this.tmdbProviders = (this.tmdbProviderMap && this.tmdbProviderMap[this.tmdbRegion]) || null;
+                },
+                searchFromTmdb() {
+                    const title = this.tmdbTitleText(this.tmdbInfo);
+                    if (!title) return;
+                    this.closeTmdb(false);
+                    this.$nextTick(() => this.autoSearch(title));
+                },
+                playTmdbGroup() {
+                    const group = this.tmdbSearchGroup;
+                    if (!group) return;
+                    this.closeTmdb(false);
+                    this.$nextTick(() => this.openDetail(group));
+                },
+                castVideo() {
+                    const frame = this.$refs.playerFrame;
+                    let videoEl = null;
+                    try {
+                        videoEl = frame && frame.contentDocument && frame.contentDocument.querySelector('.yzmplayer-video');
+                    } catch (e) { }
+                    if (!videoEl) return alert('请先播放视频');
+                    if (videoEl.remote && videoEl.remote.state !== 'disconnected') videoEl.remote.prompt().catch(() => { });
+                    else if (videoEl.webkitShowPlaybackTargetPicker) videoEl.webkitShowPlaybackTargetPicker();
+                    else alert('您的浏览器不支持网页直接投屏，请使用浏览器菜单中的投射功能。');
+                },
+
+                fetchAllLists() {
+                    const load = (path, key) => fetch(TMDB_BASE_URL + path)
+                        .then(res => res.json())
+                        .then(data => {
+                            if (Array.isArray(data.results)) this[key] = data.results.filter(item => item.poster_path);
+                        })
+                        .catch(() => {});
+                    Promise.all([
+                        load('/trending/movie/week?language=zh-CN', 'movieList'),
+                        load('/trending/tv/week?language=zh-CN', 'tvList'),
+                        load('/discover/tv?with_origin_country=CN&sort_by=popularity.desc&language=zh-CN', 'list_cn'),
+                        load('/discover/tv?with_origin_country=KR|JP&sort_by=popularity.desc&language=zh-CN', 'list_krjp'),
+                        load('/discover/movie?with_origin_country=HK|TW&sort_by=popularity.desc&language=zh-CN', 'list_hktw'),
+                        load(`/movie/now_playing?language=zh-CN&region=${this.tmdbRegion}&page=1`, 'nowPlayingList'),
+                        load('/movie/top_rated?language=zh-CN&page=1', 'topRatedList'),
+                        load('/tv/airing_today?language=zh-CN&timezone=Asia%2FShanghai&page=1', 'airingTodayList')
+                    ]).finally(() => this.refreshHotRows());
+                },
+
+                refreshHotRows() {
+                    this.$nextTick(() => {
+                        initHotRowSwipe();
+                        this.initHotRowNavStates();
+                    });
+                },
+
+                fetchHero() {
+                    fetch(`${TMDB_BASE_URL}/trending/all/week?language=zh-CN`)
+                        .then(res => res.json())
+                        .then(data => {
+                            if (data.results) {
+                                const date = item => item.release_date || item.first_air_date || '';
+                                this.heroList = data.results.filter(i => i.backdrop_path && i.media_type !== 'person').slice(0, 5).map(item => {
+                                    const releaseDate = date(item);
+                                    return {
+                                        id: item.id,
+                                        type: item.media_type === 'tv' ? 'tv' : 'movie',
+                                        title: item.title || item.name,
+                                        overview: item.overview || '暂无简介',
+                                        backdrop: `${TMDB_BACKDROP_URL}${item.backdrop_path}`,
+                                        backdropOriginal: `${TMDB_BACKDROP_ORIGINAL_URL}${item.backdrop_path}`,
+                                        poster: `${TMDB_POSTER_URL}${item.poster_path || item.backdrop_path}`,
+                                        rating: Number(item.vote_average) || 0,
+                                        year: releaseDate ? String(releaseDate).slice(0, 4) : '',
+                                        logo: ''
+                                    };
+                                });
+                                this.heroIndex = 0;
+                                this.loadHeroLogos();
+                                this.$nextTick(() => this.startHeroCarousel());
+                            }
+                        })
+                        .catch(() => { });
+                },
+
+                async loadHeroLogos() {
+                    await Promise.all(this.heroList.map(async (hero, index) => {
+                        try {
+                            const res = await fetch(`${TMDB_BASE_URL}/${hero.type}/${hero.id}/images?language=zh-CN&include_image_language=zh,en,ja,null`);
+                            if (!res.ok) return;
+                            const data = await res.json();
+                            const logo = this.pickTmdbLogo(data.logos);
+                            const textlessPoster = (data.posters || [])
+                                .filter(item => item.file_path && !item.iso_639_1)
+                                .sort((a, b) => Number(b.vote_average || 0) - Number(a.vote_average || 0)
+                                    || Number(b.width || 0) - Number(a.width || 0))[0];
+                            if (this.heroList[index] && (logo || textlessPoster)) {
+                                const artwork = {};
+                                if (logo) artwork.logo = logo;
+                                if (textlessPoster) artwork.poster = `${TMDB_POSTER_URL}${textlessPoster.file_path}`;
+                                this.heroList[index] = Object.assign({}, this.heroList[index], artwork);
+                            }
+                        } catch (e) { }
+                    }));
+                },
+
+                startHeroCarousel() {
+                    const el = this.$refs.heroCarousel;
+                    if (!el || !window.bootstrap || !window.bootstrap.Carousel) return;
+                    const carousel = window.bootstrap.Carousel.getOrCreateInstance(el, { interval: 6000 });
+                    if (this.heroList.length > 1) carousel.cycle();
+                    else carousel.pause();
+                },
+
+                heroLogoUrl(path) {
+                    const base = /\.svg$/i.test(path) ? '/tmdb/t/p/original' : TMDB_LOGO_URL;
+                    return base + path;
+                },
+
+                pickTmdbLogo(logos) {
+                    const languageRank = value => value === 'zh' ? 0 : value === 'en' ? 1 : !value ? 2 : value === 'ja' ? 3 : 4;
+                    const logo = (logos || [])
+                        .filter(item => item.file_path && (!item.iso_639_1 || ['zh', 'en', 'ja'].includes(item.iso_639_1)))
+                        .sort((a, b) => languageRank(a.iso_639_1) - languageRank(b.iso_639_1)
+                            || Number(b.vote_average || 0) - Number(a.vote_average || 0)
+                            || Number(b.width || 0) - Number(a.width || 0))[0];
+                    return logo ? this.heroLogoUrl(logo.file_path) : '';
+                },
+
+                handleHeroSlide(event) {
+                    if (!event.target || event.target.id !== 'heroCarousel') return;
+                    this.heroIndex = Number(event.to) || 0;
+                },
+
+                clearHeroLogo(item) {
+                    item.logo = '';
+                },
+
+                finalPoster(item, isHot = false) {
+                    const name = isHot ? item.vod_name : item.name;
+                    return this.imageMap[name] || (isHot ? item.vod_pic : item.pic);
+                },
+                isFallback(name) { return this.fallbackMap[name] === true; },
+
+                handleImgError(name) {
+                    if (this.imageMap[name] || this.fallbackMap[name]) return;
+                    this.fallbackMap[name] = true;
+                    let cleanName = name.replace(/第[0-9一二三四五六七八九十]+[季部]/g, '').replace(/Season\s*\d+/ig, '').replace(/S\d{1,2}/ig, '').replace(/(HD|BD|1080P|720P|4K|202\d|TC|TS).*/i, '').trim();
+                    fetch(`${TMDB_BASE_URL}/search/multi?query=${encodeURIComponent(cleanName)}&language=zh-CN`)
+                        .then(res => res.json()).then(data => {
+                            if (data.results && data.results.length > 0) {
+                                const found = data.results.find(i => i.poster_path) || data.results[0];
+                                if (found.poster_path) {
+                                    this.imageMap[name] = `${TMDB_IMG_URL}${found.poster_path}`;
+                                    this.fallbackMap[name] = false;
+                                }
+                            }
+                        }).catch(() => { });
+                },
+
+                searchRoute() {
+                    return this.keyword ? '/search?wd=' + encodeURIComponent(this.keyword) : '/';
+                },
+                watchRoute(group, source, episodeIndex, progress) {
+                    const params = new URLSearchParams({
+                        name: (group && group.name) || (source && source.vod_name) || '影片',
+                        site: (source && source.site_key) || '',
+                        id: String((source && source.vod_id) || '')
+                    });
+                    if (Number.isInteger(episodeIndex) && episodeIndex > 0) params.set('ep', String(episodeIndex));
+                    if (Number(progress) > 5) params.set('t', String(Math.floor(Number(progress))));
+                    return '/watch?' + params.toString();
+                },
+                applyRoute() {
+                    const path = String(window.location.pathname || '/').replace(/\/+$/, '') || '/';
+                    const params = new URLSearchParams(window.location.search);
+                    if (path === '/search') {
+                        if (this.personOpen) this.closePerson(false);
+                        if (this.calendarOpen) this.closeCalendar(false);
+                        if (this.tmdbOpen) this.closeTmdb(false);
+                        if (this.showDetail) this.closeDetail(false);
+                        const keyword = (params.get('wd') || '').trim();
+                        if (keyword) {
+                            this.keyword = keyword;
+                            this.doSearch(false);
+                        } else {
+                            this.clearSearch(false);
+                        }
+                        return;
+                    }
+                    const personMatch = path.match(/^\/person\/(\d+)$/);
+                    if (personMatch) {
+                        if (this.calendarOpen) this.closeCalendar(false);
+                        if (this.showDetail) this.closeDetail(false);
+                        this.openPerson({ id: Number(personMatch[1]) }, false);
+                        return;
+                    }
+                    if (path === '/calendar') {
+                        if (this.showDetail) this.closeDetail(false);
+                        const date = (params.get('date') || '').trim();
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) this.calendarDate = date;
+                        this.openCalendar(false);
+                        return;
+                    }
+                    const titleMatch = path.match(/^\/title\/(movie|tv)\/(\d+)$/);
+                    if (titleMatch) {
+                        if (this.personOpen) this.closePerson(false);
+                        if (this.calendarOpen) this.closeCalendar(false);
+                        if (this.showDetail) this.closeDetail(false);
+                        this.openTmdb({ id: Number(titleMatch[2]) }, titleMatch[1], null, false);
+                        return;
+                    }
+                    if (path === '/watch') {
+                        const site = params.get('site');
+                        const id = params.get('id');
+                        const name = params.get('name') || '影片';
+                        if (site && id) {
+                            if (this.personOpen) this.closePerson(false);
+                            if (this.calendarOpen) this.closeCalendar(false);
+                            if (this.tmdbOpen) this.closeTmdb(false);
+                            this.openDetail({
+                                name,
+                                pic: '',
+                                sources: [{ site_key: site, vod_id: id, vod_name: name, latency: 999 }]
+                            }, false, {
+                                site_key: site,
+                                vod_id: id,
+                                episodeIndex: Math.max(0, Number(params.get('ep')) || 0),
+                                progress: Math.max(0, Number(params.get('t')) || 0)
+                            });
+                        } else {
+                            setAppRoute('/');
+                            this.clearSearch(false);
+                        }
+                        return;
+                    }
+                    if (this.personOpen) this.closePerson(false);
+                    if (this.calendarOpen) this.closeCalendar(false);
+                    if (this.tmdbOpen) this.closeTmdb(false);
+                    if (this.showDetail) this.closeDetail(false);
+                    this.clearSearch(false);
+                },
+                autoSearch(name) {
+                    this.keyword = name;
+                    this.doSearch();
+                },
+                scrollToSearchResults() {
+                    this.$nextTick(() => {
+                        const anchor = document.getElementById('search-result-anchor');
+                        if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    });
+                },
+                clearSearch(updateRoute = true) {
+                    this.searched = false;
+                    this.keyword = '';
+                    this.rawList = [];
+                    this.searchGroups = [];
+                    this.searchNotice = '';
+                    this.activeTab = 'video';
+                    this.cloudResults = [];
+                    this.cloudTypes = {};
+                    this.cloudFilter = 'all';
+                    this.cloudError = '';
+                    if (updateRoute !== false) {
+                        setAppRoute('/');
+                        this.$nextTick(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+                    }
+                },
+                async fetchConfig() {
+                    try {
+                        const res = await fetch('/api/config');
+                        const data = await res.json();
+                        this.cloudEnabled = Boolean(data.cloudEnabled);
+                        this.liveEnabled = Boolean(data.liveEnabled);
+                        this.androidApp = data.android || null;
+                    } catch (e) { this.cloudEnabled = false; this.liveEnabled = false; }
+                },
+                async doSearch(updateRoute = true) {
+                    if (!this.keyword) return;
+                    const kw = this.keyword;
+                    if (updateRoute !== false) setAppRoute('/search?wd=' + encodeURIComponent(kw));
+                    this.loading = true;
+                    this.searched = true;
+                    this.rawList = [];
+                    this.searchGroups = [];
+                    this.searchNotice = '';
+                    this.activeTab = 'video';
+                    this.cloudResults = [];
+                    this.cloudTypes = {};
+                    this.cloudFilter = 'all';
+                    this.cloudMessage = '';
+                    this.cloudError = '';
+                    this.cloudLoading = this.cloudEnabled;
+                    this.scrollToSearchResults();
+                    const cloudPromise = this.searchCloud(kw);
+                    try {
+                        const res = await fetch(`/api/search?wd=${encodeURIComponent(kw)}`);
+                        const data = await res.json();
+                        this.rawList = data.list || [];
+                        this.searchGroups = Array.isArray(data.groups) ? data.groups : [];
+                        if (data.cooling > 0) this.searchNotice = data.cooling + ' 个连续失败的站点正在冷却，暂时没有参与本次搜索';
+                        this.rawList.forEach(item => {
+                            if (!item.vod_pic || item.vod_pic.includes('mac_default')) this.handleImgError(item.vod_name);
+                        });
+                    } catch (e) { }
+                    this.loading = false;
+                    await cloudPromise;
+                },
+                async searchCloud(kw) {
+                    if (!this.cloudEnabled) { this.cloudLoading = false; return; }
+                    try {
+                        const res = await fetch(`/api/cloud/search?wd=${encodeURIComponent(kw)}`);
+                        const data = await res.json();
+                        if (data.enabled === false) {
+                            this.cloudEnabled = false;
+                        } else {
+                            this.cloudResults = data.list || [];
+                            this.cloudTypes = data.types && typeof data.types === 'object' ? data.types : {};
+                            this.cloudMessage = data.message || '';
+                            this.cloudError = data.error || '';
+                        }
+                    } catch (e) {
+                        this.cloudError = '网盘搜索请求失败';
+                    }
+                    this.cloudLoading = false;
+                },
+                diskLabel(type) {
+                    const map = {
+                        baidu: '百度网盘', aliyun: '阿里云盘', quark: '夸克网盘', uc: 'UC网盘',
+                        tianyi: '天翼云盘', mobile: '移动云盘', '115': '115网盘', pikpak: 'PikPak',
+                        xunlei: '迅雷网盘', '123': '123网盘', guangya: '光鸭云盘',
+                        magnet: '磁力链接', ed2k: '电驴链接', others: '其他网盘'
+                    };
+                    return map[type] || '网盘';
+                },
+                formatDate(value) {
+                    if (!value) return '';
+                    const d = new Date(value);
+                    if (isNaN(d.getTime())) return String(value).slice(0, 10);
+                    const now = Date.now();
+                    const diff = now - d.getTime();
+                    if (diff >= 0 && diff < 24 * 3600 * 1000) return '今天';
+                    if (diff >= 0 && diff < 48 * 3600 * 1000) return '昨天';
+                    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                },
+                copyText(text) {
+                    if (!text) return;
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).then(() => alert('已复制：' + text)).catch(() => prompt('请手动复制', text));
+                    } else {
+                        prompt('请手动复制', text);
+                    }
+                },
+                libraryKey(source) {
+                    if (!source) return '';
+                    return String(source.site_key || '') + ':' + String(source.vod_id || '');
+                },
+                favoriteKey(group) {
+                    if (!group) return '';
+                    return 'movie:' + String(group.name || '') + '|' + String(group.year || '');
+                },
+                loadLibrary() {
+                    const read = (key) => {
+                        try {
+                            const value = JSON.parse(window.BaotuoVideoStorage.getItem(key) || '[]');
+                            return Array.isArray(value) ? value.filter(item => item && item.key) : [];
+                        } catch (e) { return []; }
+                    };
+                    this.watchHistory = read('baotuo_video_watch_history_v1');
+                    this.favorites = read('baotuo_video_favorites_v1');
+                },
+                saveLibrary() {
+                    try {
+                        window.BaotuoVideoStorage.setItem('baotuo_video_watch_history_v1', JSON.stringify(this.watchHistory.slice(0, 40)));
+                        window.BaotuoVideoStorage.setItem('baotuo_video_favorites_v1', JSON.stringify(this.favorites.slice(0, 80)));
+                    } catch (e) { }
+                },
+                libraryEntry(source, extra) {
+                    const group = this.currentGroup || {};
+                    const sources = Array.isArray(group.sources) ? group.sources.slice(0, 12).map(item => ({
+                        site_key: item.site_key,
+                        site_name: item.site_name || item.site_key,
+                        vod_id: item.vod_id,
+                        vod_name: item.vod_name || group.name,
+                        vod_pic: item.vod_pic || group.pic || '',
+                        latency: item.latency
+                    })) : [];
+                    return Object.assign({
+                        key: this.libraryKey(source),
+                        name: group.name || source.vod_name || '影片',
+                        pic: group.pic || source.vod_pic || '',
+                        site_key: source.site_key,
+                        site_name: source.site_name || source.site_key || '',
+                        vod_id: source.vod_id,
+                        vod_name: group.name || source.vod_name || '影片',
+                        sources,
+                        updatedAt: Date.now()
+                    }, extra || {});
+                },
+                recordHistory(progress, duration) {
+                    if (!this.currentGroup || !this.currentSource) return;
+                    const position = Math.max(0, Number(progress) || 0);
+                    const rawDuration = Number(duration);
+                    const total = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 0;
+                    if (position < 4 && total <= 0) return;
+                    const percent = total > 0 ? Math.max(0, Math.min(100, Math.round(position / total * 100))) : 0;
+                    const entry = this.libraryEntry(this.currentSource, {
+                        episodeIndex: Math.max(0, this.currentEpisodeIndex),
+                        episodeName: this.currentEpisode ? this.currentEpisode.name : '正片',
+                        progress: position,
+                        duration: total,
+                        percent,
+                        finished: total > 0 && position / total >= 0.95
+                    });
+                    const index = this.watchHistory.findIndex(item => item.key === entry.key);
+                    if (index >= 0) this.watchHistory.splice(index, 1);
+                    this.watchHistory.unshift(entry);
+                    this.watchHistory = this.watchHistory.slice(0, 40);
+                    this.saveLibrary();
+                },
+                removeHistory(key) {
+                    this.watchHistory = this.watchHistory.filter(item => item.key !== key);
+                    this.saveLibrary();
+                },
+                removeFavorite(key) {
+                    this.favorites = this.favorites.filter(item => item.key !== key);
+                    this.saveLibrary();
+                },
+                toggleFavorite() {
+                    if (!this.currentGroup || !this.currentSource) return;
+                    const key = this.favoriteKey(this.currentGroup);
+                    const index = this.favorites.findIndex(item => item.key === key);
+                    if (index >= 0) {
+                        this.favorites.splice(index, 1);
+                        this.notifyPlayer('已取消收藏');
+                    } else {
+                        const entry = this.libraryEntry(this.currentSource, {
+                            episodeIndex: Math.max(0, this.currentEpisodeIndex),
+                            episodeName: this.currentEpisode ? this.currentEpisode.name : ''
+                        });
+                        entry.key = key;
+                        this.favorites.unshift(entry);
+                        this.favorites = this.favorites.slice(0, 80);
+                        this.notifyPlayer('已加入收藏');
+                    }
+                    this.saveLibrary();
+                },
+                resumeWatch(entry) {
+                    if (!entry || !entry.site_key || !entry.vod_id) return;
+                    const stored = Array.isArray(entry.sources) ? entry.sources.filter(item => item && item.site_key && item.vod_id) : [];
+                    const sources = stored.length ? stored : [{
+                        site_key: entry.site_key,
+                        site_name: entry.site_name || entry.site_key,
+                        vod_id: entry.vod_id,
+                        vod_name: entry.name || entry.vod_name || '影片',
+                        vod_pic: entry.pic || '',
+                        latency: 999
+                    }];
+                    const source = sources[0];
+                    const group = {
+                        name: entry.name || entry.vod_name || '影片',
+                        pic: entry.pic || '',
+                        year: entry.year || '',
+                        siteCount: new Set(sources.map(item => item.site_key)).size,
+                        sourceCount: sources.length,
+                        sources
+                    };
+                    if (this.tmdbOpen) this.closeTmdb(false);
+                    this.openDetail(group, true, {
+                        site_key: source.site_key,
+                        vod_id: source.vod_id,
+                        episodeIndex: Math.max(0, Number(entry.episodeIndex) || 0),
+                        progress: Math.max(0, Number(entry.progress) || 0)
+                    });
+                },
+                openDetail(group, updateRoute = true, resume = null) {
+                    if (!group || !Array.isArray(group.sources) || !group.sources.length) return;
+                    this.currentGroup = group;
+                    this.showDetail = true;
+                    this.pendingResume = resume || null;
+                    this.currentGroup.sources.forEach(source => {
+                        if (!Number.isFinite(Number(source.latency)) || Number(source.latency) <= 0) source.latency = 999;
+                        fetch(`/api/check?key=${source.site_key}`)
+                            .then(res => res.json())
+                            .then(data => { if (data.ok) source.latency = data.latency; });
+                    });
+                    const best = (resume && group.sources.find(source => source.site_key === resume.site_key)) || group.sources[0];
+                    this.switchSource(best, { resume });
+                    if (updateRoute !== false) {
+                        setAppRoute(this.watchRoute(group, best, resume && resume.episodeIndex, resume && resume.progress));
+                    }
+                },
+                closeDetail(updateRoute = true) {
+                    this.recordHistory(this.currentProgress, this.currentDuration);
+                    this.cancelAutoNext();
+                    this.showDetail = false;
+                    this.playerNotice = '';
+                    this.skipEditorOpen = false;
+                    this.skipIntroVisible = false;
+                    this.postPlayerCommand('pause');
+                    if (updateRoute !== false) setAppRoute(this.searchRoute());
+                },
+                async switchSource(source, options = {}) {
+                    if (!source) return;
+                    this.currentSource = source;
+                    this.loadingDetail = true;
+                    this.episodeList = [];
+                    const resume = options.resume || null;
+                    if (this.showDetail && this.currentGroup) {
+                        setAppRoute(this.watchRoute(this.currentGroup, source, resume && resume.episodeIndex, resume && resume.progress), true);
+                    }
+                    try {
+                        const res = await fetch(`/api/detail?site_key=${encodeURIComponent(source.site_key)}&id=${encodeURIComponent(source.vod_id)}`);
+                        const data = await res.json();
+                        if (data.list && data.list.length > 0 && data.list[0].vod_play_url) {
+                            if (data.list[0].playback) source.playback = data.list[0].playback;
+                            if (data.list[0].vod_name && this.currentGroup) this.currentGroup.name = data.list[0].vod_name;
+                            if (data.list[0].vod_pic && this.currentGroup) this.currentGroup.pic = data.list[0].vod_pic;
+                            this.parseEpisodes(data.list[0].vod_play_url, resume, data.list[0].vod_play_from);
+                        } else {
+                            this.notifyPlayer('这个站点没有返回可播放的剧集');
+                        }
+                    } catch (e) {
+                        this.notifyPlayer('线路详情加载失败');
+                    }
+                    this.loadingDetail = false;
+                },
+                parseEpisodes(urlStr, resume, fromStr) {
+                    let playSource = String(urlStr || '');
+                    if (!playSource) { this.episodeList = []; return; }
+                    let playFrom = '';
+                    if (playSource.includes('$$$')) {
+                        const sets = playSource.split('$$$');
+                        const froms = String(fromStr || '').split('$$$');
+                        let setIndex = sets.findIndex(s => s.toLowerCase().includes('m3u8'));
+                        if (setIndex < 0) setIndex = 0;
+                        playSource = sets[setIndex] || '';
+                        playFrom = froms[setIndex] || '';
+                    } else {
+                        playFrom = String(fromStr || '').split('$$$')[0] || '';
+                    }
+                    const episodes = playSource.split('#').map((ep, index) => {
+                        const p = ep.split('$');
+                        let value = String(p.length > 1 ? p[1] : p[0] || '').trim();
+                        if (value.startsWith('//')) value = 'https:' + value;
+                        return {
+                            name: p.length > 1 ? (p[0] || ('第 ' + (index + 1) + ' 集')) : '正片',
+                            url: value,
+                            from: playFrom
+                        };
+                    }).filter(ep => ep.url && /^https?:\/\//i.test(ep.url));
+                    this.episodeList = episodes;
+                    if (!episodes.length) {
+                        this.notifyPlayer('没有找到可直接播放的地址');
+                        return;
+                    }
+                    const requested = Math.max(0, Number(resume && resume.episodeIndex) || 0);
+                    const index = Math.min(requested, episodes.length - 1);
+                    this.play(episodes[index].url, episodes[index], index, {
+                        progress: resume && resume.progress
+                    });
+                },
+                playerPageUrl(url, startAt) {
+                    const params = new URLSearchParams({
+                        url,
+                        name: (this.currentGroup && this.currentGroup.name) || '影片',
+                        pic: (this.currentGroup && this.currentGroup.pic) || ''
+                    });
+                    if (Number(startAt) > 2) params.set('t', String(Math.floor(Number(startAt))));
+                    if (this.currentSource && this.currentSource.playback) params.set('playback', this.currentSource.playback);
+                    if (this.currentEpisode && this.currentEpisode.from) params.set('from', this.currentEpisode.from);
+                    return '/player/?' + params.toString();
+                },
+                postPlayerCommand(command, time) {
+                    const frame = this.$refs.playerFrame;
+                    if (!frame || !frame.contentWindow) return;
+                    frame.contentWindow.postMessage({ type: 'command', command, time }, window.location.origin);
+                },
+                loadPlayerPrefs() {
+                    try {
+                        const autoNext = window.BaotuoVideoStorage.getItem('baotuo_video_auto_next_v1');
+                        if (autoNext !== null) this.autoNextEnabled = autoNext !== '0';
+                        const marks = JSON.parse(window.BaotuoVideoStorage.getItem('baotuo_video_skip_marks_v1') || '{}');
+                        this.skipMarks = marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+                    } catch (e) {
+                        this.skipMarks = {};
+                    }
+                },
+                savePlayerPrefs() {
+                    try {
+                        window.BaotuoVideoStorage.setItem('baotuo_video_auto_next_v1', this.autoNextEnabled ? '1' : '0');
+                        window.BaotuoVideoStorage.setItem('baotuo_video_skip_marks_v1', JSON.stringify(this.skipMarks));
+                    } catch (e) { }
+                },
+                skipKey() {
+                    return this.favoriteKey(this.currentGroup);
+                },
+                currentSkipMark() {
+                    const key = this.skipKey();
+                    return key ? this.skipMarks[key] : null;
+                },
+                loadSkipMark() {
+                    const mark = this.currentSkipMark();
+                    this.skipMarkStart = mark ? Math.max(0, Number(mark.start) || 0) : 0;
+                    this.skipMarkEnd = mark ? Math.max(0, Number(mark.end) || 0) : 0;
+                    this.skipMarkEnabled = mark ? mark.enabled !== false : true;
+                    this.skipAppliedForPlay = false;
+                    this.skipIntroVisible = false;
+                },
+                toggleAutoNext() {
+                    this.autoNextEnabled = !this.autoNextEnabled;
+                    if (!this.autoNextEnabled) this.cancelAutoNext();
+                    this.savePlayerPrefs();
+                    this.notifyPlayer(this.autoNextEnabled ? '已开启自动连播' : '已关闭自动连播');
+                },
+                toggleSkipEditor() {
+                    if (this.skipEditorOpen) {
+                        this.skipEditorOpen = false;
+                        return;
+                    }
+                    const mark = this.currentSkipMark();
+                    if (mark) {
+                        this.skipMarkStart = Math.max(0, Number(mark.start) || 0);
+                        this.skipMarkEnd = Math.max(0, Number(mark.end) || 0);
+                        this.skipMarkEnabled = mark.enabled !== false;
+                    } else {
+                        this.skipMarkStart = Math.max(0, Math.floor(Number(this.currentProgress) || 0));
+                        this.skipMarkEnd = this.skipMarkStart + 90;
+                        this.skipMarkEnabled = true;
+                    }
+                    this.skipEditorOpen = true;
+                },
+                setSkipPoint(which) {
+                    const position = Math.max(0, Math.floor(Number(this.currentProgress) || 0));
+                    if (which === 'start') this.skipMarkStart = position;
+                    else this.skipMarkEnd = position;
+                },
+                saveSkipMarks() {
+                    const start = Math.max(0, Math.floor(Number(this.skipMarkStart) || 0));
+                    const end = Math.max(0, Math.floor(Number(this.skipMarkEnd) || 0));
+                    if (end - start < 3) {
+                        this.notifyPlayer('结束时间至少要比开始时间多 3 秒');
+                        return;
+                    }
+                    const key = this.skipKey();
+                    if (!key) return;
+                    this.skipMarks[key] = { start, end, enabled: !!this.skipMarkEnabled };
+                    this.savePlayerPrefs();
+                    this.skipMarkStart = start;
+                    this.skipMarkEnd = end;
+                    this.skipAppliedForPlay = false;
+                    this.skipIntroVisible = start <= this.currentProgress && this.currentProgress < end;
+                    this.skipEditorOpen = false;
+                    this.notifyPlayer(this.skipMarkEnabled ? '片头已保存，播放时会自动跳过' : '片头已保存，可手动跳过');
+                },
+                clearSkipMarks() {
+                    const key = this.skipKey();
+                    if (key) delete this.skipMarks[key];
+                    this.savePlayerPrefs();
+                    this.skipMarkStart = 0;
+                    this.skipMarkEnd = 0;
+                    this.skipMarkEnabled = true;
+                    this.skipAppliedForPlay = false;
+                    this.skipIntroVisible = false;
+                    this.skipEditorOpen = false;
+                    this.notifyPlayer('已清除本影片的片头标记');
+                },
+                skipIntroNow() {
+                    if (this.skipMarkEnd <= this.skipMarkStart) return;
+                    this.skipAppliedForPlay = true;
+                    this.skipIntroVisible = false;
+                    this.postPlayerCommand('seek', this.skipMarkEnd);
+                },
+                hasNextEpisode() {
+                    return this.currentEpisodeIndex >= 0 && this.currentEpisodeIndex + 1 < this.episodeList.length;
+                },
+                playNextNow() {
+                    this.cancelAutoNext();
+                    if (!this.hasNextEpisode()) return;
+                    const index = this.currentEpisodeIndex + 1;
+                    const episode = this.episodeList[index];
+                    if (episode) this.play(episode.url, episode, index);
+                },
+                cancelAutoNext() {
+                    if (this.autoNextTimer) {
+                        clearInterval(this.autoNextTimer);
+                        this.autoNextTimer = null;
+                    }
+                    this.nextCountdown = 0;
+                },
+                startAutoNextCountdown() {
+                    if (!this.autoNextEnabled || !this.hasNextEpisode()) return;
+                    this.cancelAutoNext();
+                    this.nextCountdown = 8;
+                    this.autoNextTimer = setInterval(() => {
+                        this.nextCountdown = Math.max(0, this.nextCountdown - 1);
+                        if (this.nextCountdown <= 0) this.playNextNow();
+                    }, 1000);
+                },
+                formatClock(seconds) {
+                    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+                    const hours = Math.floor(total / 3600);
+                    const minutes = Math.floor((total % 3600) / 60);
+                    const secs = total % 60;
+                    const pad = value => String(value).padStart(2, '0');
+                    return hours > 0 ? hours + ':' + pad(minutes) + ':' + pad(secs) : pad(minutes) + ':' + pad(secs);
+                },
+                onPlayerMessage(event) {
+                    const frame = this.$refs.playerFrame;
+                    if (!frame || event.source !== frame.contentWindow) return;
+                    const data = event.data || {};
+                    if (data.source !== 'baotuo-video-player') return;
+                    if (data.type === 'progress') {
+                        this.onPlayerProgress(data.currentTime, data.duration);
+                    } else if (data.type === 'ended') {
+                        this.onPlayerEnded(data.duration);
+                    } else if (data.type === 'error') {
+                        this.handlePlaybackError(data.message);
+                    }
+                },
+                play(url, episode, index, options = {}) {
+                    if (!url) return;
+                    this.cancelAutoNext();
+                    this.skipEditorOpen = false;
+                    this.currentUrl = url;
+                    this.currentEpisode = episode || { name: '正片', url };
+                    this.currentEpisodeIndex = Number.isInteger(index) ? index : 0;
+                    const startAt = Math.max(0, Number(options.progress) || 0);
+                    this.loadSkipMark();
+                    this.pendingSeek = startAt;
+                    this.currentProgress = startAt;
+                    this.currentDuration = 0;
+                    const frame = this.$refs.playerFrame;
+                    if (!frame) return;
+                    this.suppressPlayerErrorUntil = Date.now() + 1800;
+                    frame.src = this.playerPageUrl(url, startAt);
+                    if (this.showDetail && this.currentGroup && this.currentSource) {
+                        setAppRoute(this.watchRoute(this.currentGroup, this.currentSource, this.currentEpisodeIndex, startAt), true);
+                    }
+                },
+                onPlayerProgress(position, duration) {
+                    position = Math.max(0, Number(position) || 0);
+                    duration = Math.max(0, Number(duration) || 0);
+                    this.currentProgress = position;
+                    this.currentDuration = duration;
+                    const hasMark = this.skipMarkEnd > this.skipMarkStart + 0.5;
+                    const inIntro = hasMark && position >= this.skipMarkStart && position < this.skipMarkEnd;
+                    if (inIntro && this.skipMarkEnabled && !this.skipAppliedForPlay) {
+                        this.skipAppliedForPlay = true;
+                        this.skipIntroVisible = false;
+                        this.postPlayerCommand('seek', this.skipMarkEnd);
+                    } else {
+                        this.skipIntroVisible = inIntro && !this.skipAppliedForPlay;
+                    }
+                    if (position > 3 && Date.now() - this.lastHistorySave > 4000) {
+                        this.lastHistorySave = Date.now();
+                        this.recordHistory(position, duration);
+                    }
+                },
+                onPlayerEnded(duration) {
+                    duration = Math.max(0, Number(duration) || this.currentDuration || 0);
+                    this.recordHistory(duration, duration);
+                    if (this.autoNextEnabled && this.hasNextEpisode()) this.startAutoNextCountdown();
+                },
+                notifyPlayer(message) {
+                    this.playerNotice = String(message || '');
+                    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+                    this.noticeTimer = setTimeout(() => { this.playerNotice = ''; }, 4200);
+                },
+                handlePlaybackError(message) {
+                    if (!this.currentGroup || !this.currentSource) return;
+                    if (Date.now() < this.suppressPlayerErrorUntil) return;
+                    this.notifyPlayer(message || '当前线路播放失败，请手动选择其他线路');
+                },
+                
+                // 热榜左右滚动功能
+                scrollHotRow(section, direction) {
+                    const hotRow = document.querySelector(`[data-section="${section}"]`);
+                    if (!hotRow) return;
+                    
+                    const cardWidth = 164; // 150px width + 14px gap
+                    const scrollAmount = cardWidth * 3; // 一次滚动3个项目
+                    
+                    if (direction === 'prev') {
+                        hotRow.scrollBy({
+                            left: -scrollAmount,
+                            behavior: 'smooth'
+                        });
+                    } else {
+                        hotRow.scrollBy({
+                            left: scrollAmount,
+                            behavior: 'smooth'
+                        });
+                    }
+                    
+                    // 更新导航按钮状态
+                    this.updateNavButtons(hotRow, section);
+                },
+                
+                updateNavButtons(hotRow, section) {
+                    const prevBtn = document.querySelector(`[data-section="${section}"]`).parentElement.querySelector('.nav-prev');
+                    const nextBtn = document.querySelector(`[data-section="${section}"]`).parentElement.querySelector('.nav-next');
+                    
+                    if (prevBtn && nextBtn) {
+                        // 检查是否可以向前滚动
+                        prevBtn.disabled = hotRow.scrollLeft <= 0;
+                        
+                        // 检查是否可以向后滚动
+                        const maxScroll = hotRow.scrollWidth - hotRow.clientWidth;
+                        nextBtn.disabled = hotRow.scrollLeft >= maxScroll - 10; // 10px 容差
+                    }
+                },
+                
+                // 初始化所有热榜导航按钮状态
+                initHotRowNavStates() {
+                    const sections = ['movie', 'tv', 'cn', 'krjp', 'hktw', 'nowplaying', 'toprated', 'airing'];
+                    sections.forEach(section => {
+                        const hotRow = document.querySelector(`[data-section="${section}"]`);
+                        if (hotRow) {
+                            if (hotRow.dataset.navBound === '1') return;
+                            hotRow.dataset.navBound = '1';
+                            // 监听滚动事件更新按钮状态
+                            hotRow.addEventListener('scroll', () => {
+                                this.updateNavButtons(hotRow, section);
+                            });
+                            
+                            // 初始状态
+                            this.updateNavButtons(hotRow, section);
+                            
+                            // 窗口大小改变时重新计算
+                            window.addEventListener('resize', () => {
+                                this.updateNavButtons(hotRow, section);
+                            });
+                        }
+                    });
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+
+</html>

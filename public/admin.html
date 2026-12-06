@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/wechat-guard.js"></script>
+<title>宝拓影视 · 管理后台</title>
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+<style>
+    :root { --accent:#e50914; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; }
+    body { background:#f5f6f8; color:var(--ink); }
+    .brand-logo { width:28px; height:28px; border-radius:8px; object-fit:cover; }
+    .login-logo { width:36px; height:36px; border-radius:10px; object-fit:cover; }
+    .card { border:1px solid var(--line); border-radius:12px; }
+    .nav-pills .nav-link { color:#555; border-radius:8px; }
+    .nav-pills .nav-link.active { background:var(--accent); }
+    .table > :not(caption) > * > * { padding:.65rem .5rem; vertical-align:middle; }
+    .form-control-sm, .form-select-sm { font-size:13px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .step { counter-increment:step; position:relative; padding-left:44px; margin-bottom:22px; }
+    .step::before { content:counter(step); position:absolute; left:0; top:0; width:30px; height:30px; border-radius:50%;
+        background:var(--accent); color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    pre.code { background:#111827; color:#e5e7eb; border-radius:10px; padding:14px 16px; font-size:12.5px; overflow:auto; }
+    .hint { background:#fff7ed; border-left:3px solid #f59e0b; padding:10px 14px; border-radius:6px; font-size:13.5px; }
+    .ok { color:#059669; } .bad { color:#dc2626; }
+    .client-icon-preview { width:92px; height:92px; border-radius:22px; overflow:hidden; flex:0 0 auto;
+        display:flex; align-items:center; justify-content:center; color:#9ca3af; font-size:34px;
+        background:#111827; border:1px solid #e5e7eb; }
+    .client-icon-preview img { width:100%; height:100%; object-fit:cover; }
+    .client-step { display:flex; gap:12px; margin-bottom:14px; font-size:13px; color:#4b5563; }
+    .client-step span { width:24px; height:24px; flex:0 0 auto; border-radius:50%; display:flex;
+        align-items:center; justify-content:center; color:#fff; background:#dc2626; font-size:12px; font-weight:700; }
+    .sticky-tools { position:sticky; top:0; z-index:5; background:#f5f6f8; padding:.75rem 0; }
+    .tag { font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#4338ca; }
+    .site-row td { background:#fff; }
+    .source-cell { max-width:300px; overflow-wrap:anywhere; font-size:11px; color:var(--muted); }
+    .import-api { word-break:break-all; }
+    .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; }
+</style>
+</head>
+<body>
+<div id="app">
+    <!-- 登录 -->
+    <div v-if="!loggedIn" class="login-wrap">
+        <div class="card shadow-sm p-4" style="width:380px">
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <img class="login-logo" src="/assets/baotuo-video-icon.png" alt="">
+                <h5 class="mb-0">宝拓影视 管理后台</h5>
+            </div>
+            <p class="text-muted small mb-4">管理采集站、TMDb、网盘搜索与使用教程</p>
+            <div class="mb-3">
+                <label class="form-label small text-muted">管理员密码</label>
+                <input type="password" v-model="password" class="form-control" placeholder="默认 admin，建议用 ADMIN_PASSWORD 环境变量修改" @keyup.enter="login">
+            </div>
+            <div v-if="loginError" class="alert alert-danger py-2 small">{{ loginError }}</div>
+            <button class="btn btn-danger w-100" :disabled="loggingIn" @click="login">
+                <i class="fas fa-right-to-bracket me-1"></i>{{ loggingIn ? '登录中...' : '登录' }}
+            </button>
+        </div>
+    </div>
+
+    <!-- 主界面 -->
+    <div v-else class="container py-4" style="max-width:1180px">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <img class="brand-logo" src="/assets/baotuo-video-icon.png" alt="">
+                <h4 class="mb-0">宝拓影视 管理后台</h4>
+                <span class="tag">{{ sites.length }} 个采集站</span>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" @click="logout"><i class="fas fa-right-from-bracket me-1"></i>退出</button>
+        </div>
+
+        <ul class="nav nav-pills gap-2 mb-4">
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='sites'}" @click="tab='sites'"><i class="fas fa-database me-1"></i>采集站管理</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='import'}" @click="tab='import'"><i class="fas fa-file-import me-1"></i>导入采集源</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='cloud'}" @click="tab='cloud'"><i class="fas fa-cloud me-1"></i>网盘搜索</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='live'}" @click="tab='live'"><i class="fas fa-tv me-1"></i>电视直播</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='settings'}" @click="tab='settings'"><i class="fas fa-film me-1"></i>系统设置</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='client'}" @click="openClientTab"><i class="fab fa-android me-1"></i>Android 客户端</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='backup'}" @click="openBackupTab"><i class="fas fa-box-archive me-1"></i>备份与恢复</button></li>
+            <li class="nav-item"><button class="nav-link" :class="{active:tab==='guide'}" @click="tab='guide'"><i class="fas fa-circle-question me-1"></i>使用教程</button></li>
+        </ul>
+
+        <!-- 采集站 -->
+        <div v-show="tab==='sites'">
+            <div class="card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h6 class="mb-0"><i class="fas fa-plus text-danger me-1"></i>添加采集站</h6>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button class="btn" :class="form.mode==='maccms' ? 'btn-danger' : 'btn-outline-secondary'" @click="form.mode='maccms'">Maccms 接口</button>
+                        <button class="btn" :class="form.mode==='adapter' ? 'btn-danger' : 'btn-outline-secondary'" @click="form.mode='adapter'">自定义适配器</button>
+                    </div>
+                </div>
+                <template v-if="form.mode==='maccms'">
+                    <div class="row g-2">
+                        <div class="col-md-3"><input class="form-control" v-model.trim="form.name" placeholder="站点名称，如：我的资源站"></div>
+                        <div class="col-md-6"><input class="form-control mono" v-model.trim="form.api" placeholder="https://example.com/api.php/provide/vod"></div>
+                        <div class="col-md-3 d-flex gap-2">
+                            <button class="btn btn-danger flex-fill" :disabled="adding" @click="addSite(true)">
+                                <i class="fas fa-vial me-1"></i>{{ adding ? '检测中...' : '测试并添加' }}
+                            </button>
+                            <button class="btn btn-outline-secondary" :disabled="adding" @click="addSite(false)" title="跳过测试直接添加">直接添加</button>
+                        </div>
+                    </div>
+                </template>
+                <template v-else>
+                    <div v-if="adapters.length===0" class="alert alert-secondary py-2 small">
+                        <i class="fas fa-circle-info me-1"></i>
+                        还没有安装适配器。把第三方适配器的 <code>.js</code> 文件放进服务器的 <code>data/adapters/</code>，然后点下方「重载适配器」。
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-3"><input class="form-control" v-model.trim="form.name" placeholder="站点名称"></div>
+                        <div class="col-md-3">
+                            <select class="form-select" v-model="form.adapter">
+                                <option value="" disabled>选择适配器</option>
+                                <option v-for="adapter in adapters" :key="adapter.id" :value="adapter.id">{{ adapter.name }}（{{ adapter.id }}）</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6"><input class="form-control mono" v-model.trim="form.baseUrl" placeholder="https://example.com（适配器需要的基础地址）"></div>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label small text-muted mb-1">适配器配置 JSON</label>
+                        <textarea class="form-control mono" rows="3" v-model="form.adapterConfig" placeholder='{"key":"value"}'></textarea>
+                    </div>
+                    <div class="d-flex gap-2 mt-2">
+                        <button class="btn btn-danger" :disabled="adding || adapters.length===0" @click="addSite(true)">
+                            <i class="fas fa-vial me-1"></i>{{ adding ? '检测中...' : '测试并添加' }}
+                        </button>
+                        <button class="btn btn-outline-secondary" :disabled="adding || adapters.length===0" @click="addSite(false)">直接添加</button>
+                    </div>
+                </template>
+                <div v-if="formResult" class="alert mt-3 mb-0 py-2 small" :class="formResult.ok ? 'alert-success' : 'alert-danger'">
+                    <template v-if="formResult.ok">
+                        <i class="fas fa-circle-check me-1"></i>连接正常，延迟 {{ formResult.latency }}ms，本页返回 {{ formResult.count }} 条数据
+                        <span v-if="formResult.sample && formResult.sample.length" class="text-muted">（示例：{{ formResult.sample.join('、') }}）</span>
+                    </template>
+                    <template v-else><i class="fas fa-circle-xmark me-1"></i>{{ formResult.message || formResult.error }}</template>
+                </div>
+            </div>
+
+            <div class="card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <h6 class="mb-1"><i class="fas fa-plug text-danger me-1"></i>已安装适配器</h6>
+                        <p class="text-muted small mb-0">适配器运行在服务端，适合接入非 Maccms 的 JSON 或 HTML 站点。安装文件放在 <code>data/adapters/</code>。</p>
+                    </div>
+                    <button class="btn btn-outline-secondary btn-sm" :disabled="adapterLoading" @click="reloadAdapters">
+                        <i class="fas fa-rotate me-1"></i>{{ adapterLoading ? '重载中...' : '重载适配器' }}
+                    </button>
+                </div>
+                <div v-if="adapterMessage" class="alert mt-3 mb-0 py-2 small" :class="adapterMessage.ok ? 'alert-success' : 'alert-danger'">
+                    {{ adapterMessage.text }}
+                </div>
+                <div class="table-responsive mt-3" v-if="adapters.length">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>名称</th><th>标识</th><th>版本</th><th>说明</th><th>文件</th></tr></thead>
+                        <tbody>
+                            <tr v-for="adapter in adapters" :key="adapter.id">
+                                <td>{{ adapter.name }}</td>
+                                <td class="mono">{{ adapter.id }}</td>
+                                <td>{{ adapter.version || '-' }}</td>
+                                <td class="small text-muted">{{ adapter.description || '-' }}</td>
+                                <td class="mono small">{{ adapter.file }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div v-else class="text-muted small mt-3">暂无适配器。内置 Maccms 接口不需要适配器。</div>
+            </div>
+
+            <div class="card p-3 mb-3 d-flex flex-column flex-md-row flex-wrap justify-content-between align-items-md-center gap-2">
+                <div>
+                    <h6 class="mb-1"><i class="fas fa-file-import text-danger me-1"></i>批量导入与查重</h6>
+                    <p class="text-muted small mb-0">
+                        已合并到「导入采集源」。可以直接解析 TVBox 配置，也可以按行粘贴苹果CMS接口；导入前会先标记已存在的地址。
+                    </p>
+                </div>
+                <button class="btn btn-outline-danger btn-sm" @click="tab='import'">打开导入采集源</button>
+            </div>
+
+            <div class="sticky-tools d-flex justify-content-between align-items-center">
+                <div class="small text-muted">
+                    共 {{ sites.length }} 个，启用 {{ activeCount }} 个（地址只保存在本站 db.json，不会进 Git 仓库）
+                    <span v-if="testingAll" class="ms-2"><i class="fas fa-spinner fa-spin"></i> 正在 PING...</span>
+                    <span v-if="healthLastRun" class="ms-2 text-muted">· 上次 PING 检测 {{ formatDateTime(healthLastRun) }}</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-outline-secondary btn-sm" :disabled="testingAll" @click="testAll"><i class="fas fa-gauge-high me-1"></i>全部 PING</button>
+                    <button class="btn btn-outline-success btn-sm" :disabled="healthRunning" @click="checkHealthAll"><i class="fas fa-heart-pulse me-1"></i>{{ healthRunning ? 'PING 中...' : 'PING 巡检' }}</button>
+                    <button class="btn btn-outline-secondary btn-sm" @click="exportSites"><i class="fas fa-download me-1"></i>导出</button>
+                </div>
+            </div>
+
+            <div class="card overflow-hidden">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:126px">状态</th>
+                                <th style="width:170px">名称</th>
+                                <th style="width:120px">标识</th>
+                                <th>API 地址</th>
+                                <th style="width:70px">启用</th>
+                                <th style="width:190px">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="site in sites" :key="site.key" class="site-row">
+                                <td>
+                                    <span v-if="status[site.key] && status[site.key].loading" class="small text-muted"><i class="fas fa-spinner fa-spin"></i></span>
+                                    <span v-else-if="status[site.key]" class="small" :class="status[site.key].ok ? 'ok' : 'bad'">
+                                        <i class="fas" :class="status[site.key].ok ? 'fa-circle-check' : 'fa-circle-xmark'"></i>
+                                        {{ status[site.key].ok ? (status[site.key].latency + 'ms') : '不可用' }}
+                                    </span>
+                                    <span v-else-if="site.health && site.health.cooling" class="small text-warning">
+                                        <i class="fas fa-snowflake"></i> 冷却 {{ Math.ceil(site.health.cooldownSeconds / 60) }} 分
+                                    </span>
+                                    <span v-else-if="site.health && site.health.lastCheck" class="small" :class="site.health.ok ? 'ok' : 'bad'">
+                                        <i class="fas" :class="site.health.ok ? 'fa-circle-check' : 'fa-circle-xmark'"></i>
+                                        {{ site.health.ok ? (site.health.latency + 'ms') : '失败' }}
+                                        <span class="text-muted">· {{ site.health.successCount }}/{{ site.health.successCount + site.health.failCount }}</span>
+                                    </span>
+                                    <span v-else class="text-muted small">未检测</span>
+                                </td>
+                                <td><input class="form-control form-control-sm" v-model="site.name"></td>
+                                <td><input class="form-control form-control-sm mono" v-model="site.key"></td>
+                                <td>
+                                    <template v-if="site.adapter">
+                                        <span class="badge text-bg-secondary mb-1">适配器 · {{ site.adapter }}</span>
+                                        <input class="form-control form-control-sm mono" v-model="site.baseUrl" placeholder="基础地址">
+                                    </template>
+                                    <input v-else class="form-control form-control-sm mono" v-model="site.api">
+                                </td>
+                                <td>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" v-model="site.active">
+                                    </div>
+                                </td>
+                                <td class="text-nowrap">
+                                    <button class="btn btn-outline-secondary btn-sm" :disabled="status[site.key] && status[site.key].loading" @click="testOne(site)" title="测试连接">
+                                        <i class="fas fa-vial"></i>
+                                    </button>
+                                    <button class="btn btn-outline-primary btn-sm" @click="saveSite(site)" title="保存修改"><i class="fas fa-floppy-disk"></i></button>
+                                    <button class="btn btn-outline-danger btn-sm" @click="removeSite(site)" title="删除"><i class="fas fa-trash"></i></button>
+                                </td>
+                            </tr>
+                            <tr v-if="sites.length===0"><td colspan="6" class="text-center py-5">
+                                <div class="text-muted mb-2">还没有采集站，前台搜索暂时没有结果</div>
+                                <button class="btn btn-danger btn-sm" @click="tab='guide'">先看「使用教程」怎么找站</button>
+                            </td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p class="text-muted small mt-3 mb-0">
+                提示：修改名称 / 地址 / 启用状态后，记得点该行的 <i class="fas fa-floppy-disk"></i> 保存。
+                Maccms 接口直接填 <strong>API 地址</strong>；非 Maccms 站点先用适配器接入，再在这里选择对应的「自定义适配器」。
+            </p>
+        </div>
+
+        <!-- TVBox / 苹果CMS 导入 -->
+        <div v-show="tab==='import'">
+            <div class="card p-4 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                        <h6 class="mb-1"><i class="fas fa-file-import text-danger me-1"></i>导入采集源</h6>
+                        <p class="text-muted small mb-0">先解析预览并自动查重，确认后再导入。只接受网页端可直连的 Maccms 接口。</p>
+                    </div>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button class="btn" :class="importMode==='tvbox' ? 'btn-danger' : 'btn-outline-secondary'" @click="switchImportMode('tvbox')">TVBox 配置</button>
+                        <button class="btn" :class="importMode==='maccms' ? 'btn-danger' : 'btn-outline-secondary'" @click="switchImportMode('maccms')">苹果CMS 接口</button>
+                    </div>
+                </div>
+
+                <template v-if="importMode==='tvbox'">
+                    <p class="small text-muted mt-3 mb-2">
+                        支持明文 JSON、Base64、图片隐写、TVBox 2423/2324 加密和 urls 仓库。配置地址每行一个。
+                        <span class="text-danger">csp_ 内置源和 Jar 源无法直接给网页使用，会自动跳过。</span>
+                    </p>
+                    <textarea class="form-control mono" rows="6" v-model="tvboxText" placeholder="https://example.com/tvbox.json&#10;https://example.org/config.json"></textarea>
+                </template>
+                <template v-else>
+                    <p class="small text-muted mt-3 mb-2">
+                        每行一个苹果CMS接口，也可以写「名称,地址」。支持 /api.php/provide/vod 和 /inc/apijson.php。
+                    </p>
+                    <textarea class="form-control mono" rows="6" v-model="maccmsText" placeholder="示例资源站,https://example.com/api.php/provide/vod&#10;https://example.org/inc/apijson.php"></textarea>
+                </template>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                    <button class="btn btn-danger" :disabled="importParsing" @click="previewImport">
+                        <i class="fas fa-magnifying-glass me-1"></i>{{ importParsing ? '解析中...' : '解析并查重' }}
+                    </button>
+                    <button class="btn btn-outline-secondary" :disabled="importParsing" @click="clearImport">清空</button>
+                    <span v-if="importMessage" class="small" :class="importMessage.ok ? 'ok' : 'bad'">{{ importMessage.text }}</span>
+                </div>
+            </div>
+
+            <div v-if="importCandidates.length" class="card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h6 class="mb-1">解析结果</h6>
+                        <div class="small text-muted" v-if="importMode==='tvbox' && importStats">
+                            读取 {{ importStats.configsFetched }} 个配置，发现 {{ importStats.directSites }} 个直连源，
+                            跳过 {{ importStats.skippedSites }} 个内置/无效源，去重 {{ importStats.duplicates }} 个
+                        </div>
+                        <div class="small text-muted" v-else-if="importStats">
+                            读取 {{ importStats.lines }} 行，新增 {{ importStats.newSites }}，已存在 {{ importStats.existingSites }}，
+                            跳过 {{ importStats.skippedSites }}，输入内去重 {{ importStats.duplicates }}
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-outline-secondary btn-sm" @click="selectAllImport">全选未导入</button>
+                        <button class="btn btn-danger btn-sm" :disabled="importImporting || !importSelectedCount" @click="importSelected">
+                            <i class="fas fa-download me-1"></i>{{ importImporting ? '导入中...' : ('导入选中 ' + importSelectedCount) }}
+                        </button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th style="width:44px">选择</th><th style="width:180px">名称</th><th>接口地址</th><th style="width:88px">状态</th><th style="width:230px">来源</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="item in importCandidates" :key="item.api">
+                                <td><input class="form-check-input" type="checkbox" v-model="item.selected" :disabled="item.existing"></td>
+                                <td><input class="form-control form-control-sm" v-model="item.name"></td>
+                                <td><code class="small import-api">{{ item.api }}</code></td>
+                                <td><span class="badge" :class="item.existing ? 'bg-secondary' : 'bg-success'">{{ item.existing ? '已存在' : '新接口' }}</span></td>
+                                <td class="source-cell">{{ item.sourceName || item.sourceUrl || '粘贴导入' }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div v-if="importErrors.length" class="card p-3">
+                <h6 class="mb-2"><i class="fas fa-triangle-exclamation text-warning me-1"></i>未导入 / 解析失败</h6>
+                <ul class="small text-muted mb-0">
+                    <li v-for="(item, idx) in importErrors" :key="idx">
+                        <span class="mono">{{ item.url || item.line }}</span>：{{ item.error }}
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 网盘搜索 -->
+        <div v-show="tab==='cloud'">
+            <div class="card p-4 mb-3">
+                <h6 class="mb-3"><i class="fas fa-cloud text-danger me-1"></i>PanSou 网盘搜索</h6>
+                <p class="text-muted small">
+                    接入 <a href="https://github.com/fish2018/pansou" target="_blank" rel="noopener">fish2018/pansou</a> 后，用户搜索影视时也会同时返回夸克、百度、阿里、UC 等网盘资源。
+                    本项目不内置网盘资源。使用 docker-compose 部署时已自动带上 PanSou 服务；也可以直接填你已有的 PanSou 地址。
+                </p>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-7">
+                        <label class="form-label small text-muted">PanSou 服务地址</label>
+                        <input class="form-control mono" v-model.trim="settings.pansouUrl" placeholder="http://127.0.0.1:8888">
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small text-muted">访问 Token（可选，开启认证时填写）</label>
+                        <input class="form-control mono" v-model.trim="settings.pansouToken" placeholder="留空表示未开启认证">
+                    </div>
+                </div>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="pansouEnabled" v-model="settings.pansouEnabled">
+                    <label class="form-check-label small" for="pansouEnabled">在前台搜索页显示「网盘资源」</label>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-danger btn-sm" @click="saveSettings"><i class="fas fa-floppy-disk me-1"></i>保存配置</button>
+                    <button class="btn btn-outline-secondary btn-sm" @click="testPansou"><i class="fas fa-vial me-1"></i>测试连接</button>
+                    <span v-if="pansouResult" class="small align-self-center" :class="pansouResult.success ? 'ok' : 'bad'">
+                        {{ pansouResult.success ? ('连接正常，延迟 ' + pansouResult.latency + 'ms，插件 ' + (pansouResult.plugins || 0) + ' 个') : (pansouResult.error || '连接失败') }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="card p-4">
+                <h6 class="mb-2"><i class="fas fa-terminal text-danger me-1"></i>一键部署 PanSou（推荐）</h6>
+                <p class="small text-muted mb-2">在任意一台能访问 Telegram 的服务器 / NAS 上执行：</p>
+                <pre class="code">docker run -d --name pansou -p 8888:8888 ghcr.io/fish2018/pansou:latest</pre>
+                <p class="small text-muted mb-0">
+                    部署完成后，在上面填 <code>http://服务器IP:8888</code>，点「测试连接」→「保存配置」。
+                    如果 PanSou 开启了认证，再用 <code>AUTH_USERS</code> 的账号登录拿到 Token 填入。
+                </p>
+            </div>
+        </div>
+
+        <!-- 电视直播 -->
+        <div v-show="tab==='live'">
+            <div class="card p-4 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <h6 class="mb-1"><i class="fas fa-tv text-danger me-1"></i>电视直播源</h6>
+                        <p class="text-muted small mb-0">添加 M3U / M3U8 订阅地址后，前台会出现「直播」入口。支持频道分组、台标搜索和失败自动转服务器代理。</p>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="liveEnabled" v-model="settings.liveEnabled">
+                        <label class="form-check-label small" for="liveEnabled">启用电视直播</label>
+                    </div>
+                </div>
+
+                <div class="alert alert-light border py-2 small">
+                    这里填的是<strong>直播订阅地址</strong>，通常是 <code>.m3u</code> 或 <code>.m3u8</code> 结尾的整份频道列表，不是单个频道的播放地址。
+                    订阅里包含私人 Token 时会保存在服务器的 <code>data/db.json</code>，不会写进前端源码。
+                </div>
+
+                <div v-if="settings.liveSources.length===0" class="border rounded-3 p-4 text-center text-muted small mb-3">
+                    <i class="fas fa-satellite-dish fa-2x mb-2 d-block opacity-50"></i>
+                    还没有直播源。点下方「添加直播订阅」，粘贴 M3U 地址并测试。
+                </div>
+
+                <div v-for="(source,index) in settings.liveSources" :key="source.id || ('new-' + index)" class="border rounded-3 p-3 mb-2">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-lg-3">
+                            <input class="form-control form-control-sm" v-model.trim="source.name" placeholder="源名称，如：我的直播源">
+                        </div>
+                        <div class="col-lg-6">
+                            <input class="form-control form-control-sm mono" v-model.trim="source.url" placeholder="https://example.com/live.m3u">
+                        </div>
+                        <div class="col-lg-3 d-flex flex-wrap align-items-center gap-2">
+                            <div class="form-check form-switch mb-0 me-auto">
+                                <input class="form-check-input" type="checkbox" :id="'live-source-' + index" v-model="source.enabled">
+                                <label class="form-check-label small" :for="'live-source-' + index">启用</label>
+                            </div>
+                            <button class="btn btn-outline-secondary btn-sm" :disabled="!source.url || liveTest[source.url] && liveTest[source.url].loading" @click="testLiveSource(source)">
+                                <i class="fas fa-vial me-1"></i>{{ liveTest[source.url] && liveTest[source.url].loading ? '测试中' : '测试' }}
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" @click="removeLiveSource(index)" title="删除这个直播源">
+                                <i class="fas fa-trash-can"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div v-if="liveTest[source.url]" class="small mt-2" :class="liveTest[source.url].success ? 'ok' : 'bad'">
+                        <template v-if="liveTest[source.url].loading">正在读取订阅并解析频道...</template>
+                        <template v-else-if="liveTest[source.url].success">
+                            <i class="fas fa-circle-check me-1"></i>解析成功：{{ liveTest[source.url].channelCount }} 个频道、{{ liveTest[source.url].groupCount }} 个分组，延迟 {{ liveTest[source.url].latency }}ms
+                            <span v-if="liveTest[source.url].sample && liveTest[source.url].sample.length" class="text-muted">（示例：{{ liveTest[source.url].sample.join('、') }}）</span>
+                        </template>
+                        <template v-else><i class="fas fa-circle-xmark me-1"></i>{{ liveTest[source.url].error || '测试失败' }}</template>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button class="btn btn-outline-danger btn-sm" @click="addLiveSource"><i class="fas fa-plus me-1"></i>添加直播订阅</button>
+                    <button class="btn btn-danger btn-sm" :disabled="liveSaving" @click="saveLiveSettings">
+                        <i class="fas fa-floppy-disk me-1"></i>{{ liveSaving ? '保存中...' : '保存直播配置' }}
+                    </button>
+                    <a class="btn btn-outline-secondary btn-sm" href="/live" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square me-1"></i>打开直播页</a>
+                </div>
+            </div>
+
+            <div class="card p-4">
+                <h6 class="mb-2"><i class="fas fa-circle-info text-danger me-1"></i>M3U 订阅格式</h6>
+                <pre class="code mb-3">#EXTM3U
+#EXTINF:-1 tvg-id="cctv1" tvg-logo="https://example.com/cctv1.png" group-title="央视",CCTV-1
+https://example.com/live/cctv1.m3u8
+#EXTINF:-1 group-title="卫视",湖南卫视
+https://example.com/live/hunan.m3u8</pre>
+                <ul class="small text-muted mb-0">
+                    <li>支持 <code>group-title</code>、<code>tvg-logo</code>、<code>tvg-id</code> 和 <code>#EXTGRP</code> 分组写法。</li>
+                    <li>只保留浏览器可播放的 <code>http://</code>、<code>https://</code> 地址；<code>rtp://</code>、<code>udp://</code> 会被忽略。</li>
+                    <li>播放优先直连。HTTP 频道在 HTTPS 页面、跨域或直连失败时，才会自动切换本站代理重试。</li>
+                    <li>订阅内容会缓存 10 分钟；修改或保存直播源后缓存会自动清空。</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 系统设置 -->
+        <div v-show="tab==='settings'">
+            <div class="card p-4 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <h6 class="mb-1"><i class="fas fa-film text-danger me-1"></i>TMDb 影视资料</h6>
+                        <p class="text-muted small mb-0">
+                            首页推荐、海报、演员和详情页都依赖 TMDb。只需填一个凭据，不用改代码，也不用重新构建镜像。
+                        </p>
+                    </div>
+                    <span class="badge" :class="settings.tmdbConfigured ? 'bg-success' : 'bg-secondary'">
+                        {{ settings.tmdbConfigured ? '已配置' : '未配置' }}
+                    </span>
+                </div>
+
+                <div v-if="settings.tmdbSource === 'env'" class="alert alert-info py-2 small">
+                    检测到环境变量里已经有 TMDb 凭据。这里填入新凭据并保存后，会优先使用后台设置。
+                </div>
+
+                <label class="form-label small text-muted">API Key 或 Read Access Token（任选一个）</label>
+                <div class="input-group mb-2">
+                    <input class="form-control mono" :type="showTmdbCredential ? 'text' : 'password'"
+                           v-model.trim="settings.tmdbCredential"
+                           :placeholder="settings.tmdbConfigured ? '已保存 ' + settings.tmdbCredentialHint + '，粘贴新凭据可替换' : '短密钥，或 eyJ 开头的长 Read Access Token'"
+                           @keyup.enter="saveTmdb">
+                    <button class="btn btn-outline-secondary" type="button" @click="showTmdbCredential = !showTmdbCredential">
+                        <i class="fas" :class="showTmdbCredential ? 'fa-eye-slash' : 'fa-eye'"></i>
+                    </button>
+                </div>
+                <div class="form-text mb-2">
+                    只需要填一个。也可以把 TMDb 页面上的一整段文字直接粘进来，系统会自动提取有效的 Key 或 Token；
+                    不需要手动加 <code>tmdb</code>、<code>Bearer</code> 或“密钥”这些字。
+                </div>
+                <div class="small text-muted mb-3">
+                    当前识别为：<strong>{{ tmdbDetectedType }}</strong>
+                    <span v-if="settings.tmdbCredential">（尚未保存）</span>
+                    <span v-else-if="settings.tmdbSource === 'env'">（来自环境变量）</span>
+                    <span v-else-if="settings.tmdbConfigured">（后台已保存，末尾 {{ settings.tmdbCredentialHint }}）</span>
+                </div>
+                <div class="border rounded-3 bg-light-subtle p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                        <div>
+                            <div class="fw-semibold"><i class="fas fa-route text-danger me-1"></i>TMDb 网络线路</div>
+                            <div class="small text-muted">服务器无法直连 TMDb 时，在下面填写 Cloudflare Worker 等反代地址。</div>
+                        </div>
+                        <span class="badge" :class="settings.tmdbProxyConfigured || settings.tmdbProxySource === 'env' ? 'bg-success' : 'bg-secondary'">
+                            {{ tmdbAccessLabel }}
+                        </span>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-lg-7">
+                            <label class="form-label small text-muted">TMDb 反代根地址（不是本站 3000 端口）</label>
+                            <input class="form-control mono" v-model.trim="settings.tmdbProxyUrl" placeholder="https://tmdb.example.com" @keyup.enter="saveTmdb">
+                            <div class="form-text">
+                                填 TMDb 代理的根地址，系统会自动请求 <code>/3</code> 和 <code>/t/p</code>；不要填主站 <code>http://127.0.0.1:3000</code>。留空表示服务器直连。
+                                <a href="https://minerchu.github.io/dongguaTV/#tmdb-proxy" target="_blank" rel="noopener">TMDb 反代教程</a>
+                            </div>
+                        </div>
+                        <div class="col-lg-5">
+                            <label class="form-label small text-muted">图片反代地址（可选）</label>
+                            <input class="form-control mono" v-model.trim="settings.tmdbImageProxyUrl" placeholder="留空时沿用上面的地址" @keyup.enter="saveTmdb">
+                            <div class="form-text">只有 API 和图片分开代理时才需要填写。</div>
+                        </div>
+                    </div>
+                    <div v-if="settings.tmdbApiEndpoint" class="small text-muted mt-2">
+                        当前 API：<code class="text-break">{{ settings.tmdbApiEndpoint }}</code>
+                        <span class="mx-1">·</span>
+                        当前图片：<code class="text-break">{{ settings.tmdbImageEndpoint }}</code>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button class="btn btn-danger btn-sm" :disabled="tmdbSaving" @click="saveTmdb">
+                        <i class="fas fa-floppy-disk me-1"></i>{{ tmdbSaving ? '保存中...' : '保存 TMDb 设置' }}
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" :disabled="tmdbTesting" @click="testTmdb">
+                        <i class="fas fa-vial me-1"></i>{{ tmdbTesting ? '测试中...' : '测试连接' }}
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" :disabled="tmdbSaving || settings.tmdbSource !== 'admin'" @click="clearTmdb">
+                        <i class="fas fa-trash-can me-1"></i>清除后台凭据
+                    </button>
+                    <a class="btn btn-outline-danger btn-sm" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">
+                        <i class="fas fa-arrow-up-right-from-square me-1"></i>获取 TMDb 凭据
+                    </a>
+                    <span v-if="tmdbResult" class="small" :class="tmdbResult.success ? 'ok' : 'bad'">
+                        {{ tmdbResult.success ? (tmdbResult.message + (tmdbResult.latency ? '，延迟 ' + tmdbResult.latency + 'ms' : '')) : (tmdbResult.error || tmdbResult.message || '测试失败') }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="card p-4">
+                <h6 class="mb-3"><i class="fas fa-circle-info text-danger me-1"></i>到底该填哪一个？</h6>
+                <table class="table table-sm small align-middle">
+                    <thead class="table-light"><tr><th>名称</th><th>大概样式</th><th>怎么用</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td>API Key</td>
+                            <td class="mono">32 位字母数字</td>
+                            <td>直接粘贴到上面的输入框，系统走 v3 API。</td>
+                        </tr>
+                        <tr>
+                            <td>API Read Access Token</td>
+                            <td class="mono">eyJ... 很长一串</td>
+                            <td>也可以直接粘贴，系统自动加 Bearer 头，走 v4 API。</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p class="small text-muted mb-0">
+                    两个不用同时填。TMDb 页面会同时展示它们，但项目只会使用其中一个；长 Token 泄露后同样要立即重置。
+                    保存后会自动进入备份，升级容器不会丢失。
+                </p>
+            </div>
+        </div>
+
+        <!-- Android 客户端 -->
+        <div v-show="tab==='client'">
+            <div class="row g-3">
+                <div class="col-lg-7">
+                    <div class="card p-4">
+                        <h6 class="mb-1"><i class="fab fa-android text-danger me-1"></i>原生 Android 客户端</h6>
+                        <p class="text-muted small mb-4">
+                            客户端直接调用本站 API，使用原生播放器，不是网页套壳。设置名称、图标和服务器地址后，服务器会自动生成带独立签名的 APK。
+                        </p>
+                        <div v-if="sites.length===0" class="alert alert-warning py-2 small">
+                            <i class="fas fa-triangle-exclamation me-1"></i>
+                            你还没有添加采集站。建议先到「采集站管理」添加至少一个 Maccms 接口，否则客户端搜索为空。
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-5">
+                                <label class="form-label small text-muted">应用名称</label>
+                                <input class="form-control" v-model.trim="client.appName" maxlength="40" placeholder="宝拓影视">
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label small text-muted">服务器地址（手机必须能访问）</label>
+                                <div class="input-group">
+                                    <input class="form-control mono" v-model.trim="client.serverUrl" placeholder="https://tv.example.com">
+                                    <button class="btn btn-outline-secondary" type="button" @click="useCurrentOrigin">用当前地址</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-4">
+                                <label class="form-label small text-muted">版本名称</label>
+                                <input class="form-control mono" v-model.trim="client.versionName" maxlength="24" placeholder="1.0.0">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small text-muted">版本号（整数）</label>
+                                <input class="form-control mono" type="number" min="1" v-model.number="client.versionCode" placeholder="1">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <span class="small text-muted">修改版本号可用于覆盖更新安装</span>
+                            </div>
+                        </div>
+
+                        <div v-if="client.serverUrl" class="row g-3 align-items-center mt-2 p-3 rounded border bg-light-subtle">
+                            <div class="col-12 col-md-auto text-center">
+                                <img class="border rounded bg-white p-2" style="display:block;width:150px;max-width:100%;height:auto;margin:0 auto"
+                                     :src="'/api/admin/client/qr.png?url=' + encodeURIComponent(client.serverUrl)"
+                                     alt="Android 扫码绑定二维码">
+                            </div>
+                            <div class="col-12 col-md">
+                                <div class="fw-semibold mb-1"><i class="fas fa-qrcode text-danger me-1"></i>扫码绑定服务器</div>
+                                <p class="small text-muted mb-1">
+                                    安装 APK 后，在首次连接页或「设置」里点「扫码绑定」，直接扫描这个二维码即可。
+                                    二维码只包含服务器地址，不包含后台密码。
+                                </p>
+                                <p class="small text-muted mb-0">修改上面的服务器地址并保存后，二维码会自动更新。</p>
+                            </div>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-3 mt-4">
+                            <div class="client-icon-preview">
+                                <img v-if="client.iconUrl" :src="client.iconUrl" alt="客户端图标">
+                                <i v-else class="fas fa-mobile-screen-button"></i>
+                            </div>
+                            <div class="flex-grow-1">
+                                <div class="small fw-semibold mb-1">客户端图标</div>
+                                <div class="small text-muted mb-2">建议上传 512×512 的 PNG，浏览器会自动裁剪为正方形。</div>
+                                <input ref="iconInput" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" @change="uploadIcon">
+                                <button class="btn btn-outline-secondary btn-sm me-1" type="button" @click="pickIcon" :disabled="client.buildRunning">
+                                    <i class="fas fa-upload me-1"></i>选择图片
+                                </button>
+                                <button v-if="client.iconUrl" class="btn btn-outline-danger btn-sm" type="button" @click="removeIcon" :disabled="client.buildRunning">
+                                    恢复默认图标
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 mt-4">
+                            <button class="btn btn-danger" type="button" @click="saveClient" :disabled="clientSaving || client.buildRunning">
+                                <i class="fas fa-hammer me-1"></i>{{ clientSaving ? '保存中...' : '保存并生成 APK' }}
+                            </button>
+                            <button class="btn btn-outline-secondary" type="button" @click="rebuildClient" :disabled="client.buildRunning || !client.serverUrl">
+                                <i class="fas fa-rotate me-1"></i>重新生成
+                            </button>
+                            <a v-if="client.artifactReady" class="btn btn-outline-success" :href="client.downloadUrl" target="_blank">
+                                <i class="fas fa-download me-1"></i>下载 APK
+                            </a>
+                        </div>
+
+                        <div v-if="clientMessage" class="alert mt-3 mb-0 py-2 small" :class="clientMessage.ok ? 'alert-success' : 'alert-danger'">
+                            {{ clientMessage.text }}
+                        </div>
+                        <div v-if="client.buildRunning || client.buildQueued" class="alert alert-warning mt-3 mb-0 py-2 small">
+                            <i class="fas fa-spinner fa-spin me-1"></i>
+                            {{ client.buildMessage || '正在生成 APK，通常需要 1-3 分钟，请不要关闭服务。' }}
+                        </div>
+                        <div v-else-if="client.buildStatus==='failed'" class="alert alert-danger mt-3 mb-0 py-2 small">
+                            <i class="fas fa-circle-xmark me-1"></i>生成失败：{{ client.buildMessage }}
+                        </div>
+                        <div v-else-if="client.artifactReady" class="alert alert-success mt-3 mb-0 py-2 small">
+                            <i class="fas fa-circle-check me-1"></i>
+                            已生成 v{{ client.versionName }}，大小 {{ formatSize(client.apkSize) }}，首页已显示下载入口。
+                        </div>
+                        <div v-else-if="client.serverUrl" class="alert alert-secondary mt-3 mb-0 py-2 small">
+                            等待生成。保存配置后会自动排队。
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="card p-4 mb-3">
+                        <h6 class="mb-3"><i class="fas fa-list-check text-danger me-1"></i>使用步骤</h6>
+                        <div class="client-step"><span>1</span><div>先到「采集站管理」添加至少一个可用的 Maccms JSON 接口。</div></div>
+                        <div class="client-step"><span>2</span><div>填写应用名称，上传正方形 PNG 图标。</div></div>
+                        <div class="client-step"><span>3</span><div>服务器地址必须是手机能访问的地址，建议使用已经配置好的 HTTPS 域名。</div></div>
+                        <div class="client-step"><span>4</span><div>点击「保存并生成 APK」，等待状态变成已生成。</div></div>
+                        <div class="client-step"><span>5</span><div>在首页或本页下载 APK，安装后可用「扫码绑定」直接连接本站。</div></div>
+                    </div>
+                    <div class="card p-4">
+                        <h6 class="mb-2"><i class="fas fa-shield-halved text-danger me-1"></i>签名与更新</h6>
+                        <p class="small text-muted mb-2">
+                            APK 使用本站自动生成并保存在 <code>data/android-client</code> 的签名。重新生成时保持同一份数据目录，才能覆盖安装更新。
+                        </p>
+                        <p class="small text-muted mb-0">
+                            如果通过反向代理部署，请在地址中填写代理后的域名，例如 <code>https://tv.example.com</code>，不要填容器内部地址。
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 备份与恢复 -->
+        <div v-show="tab==='backup'">
+            <div class="card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                    <div>
+                        <h6 class="mb-1"><i class="fas fa-box-archive text-danger me-1"></i>备份与恢复</h6>
+                        <p class="text-muted small mb-0">备份包含采集站和后台设置。每天自动备份一次，保留最近 7 份；恢复前会再自动备份当前数据。</p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-outline-secondary btn-sm" href="/api/admin/backup"><i class="fas fa-download me-1"></i>下载当前配置</a>
+                        <button class="btn btn-danger btn-sm" :disabled="backupBusy" @click="createBackup"><i class="fas fa-plus me-1"></i>立即备份</button>
+                        <button class="btn btn-outline-danger btn-sm" :disabled="backupBusy" @click="pickRestoreFile"><i class="fas fa-upload me-1"></i>从文件恢复</button>
+                        <input ref="restoreInput" type="file" accept="application/json,.json" class="d-none" @change="restoreFile">
+                    </div>
+                </div>
+                <div v-if="backupMessage" class="alert mt-3 mb-0 py-2 small" :class="backupMessage.ok ? 'alert-success' : 'alert-danger'">{{ backupMessage.text }}</div>
+            </div>
+
+            <div class="card overflow-hidden">
+                <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                    <strong class="small">历史备份</strong>
+                    <button class="btn btn-outline-secondary btn-sm" :disabled="backupBusy" @click="loadBackups"><i class="fas fa-rotate me-1"></i>刷新</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead class="table-light"><tr><th>文件</th><th style="width:110px">大小</th><th style="width:190px">时间</th><th style="width:190px">操作</th></tr></thead>
+                        <tbody>
+                            <tr v-for="item in backups" :key="item.name">
+                                <td class="mono small text-break">{{ item.name }}</td>
+                                <td class="small text-muted">{{ formatSize(item.size) }}</td>
+                                <td class="small text-muted">{{ formatDateTime(item.createdAt) }}</td>
+                                <td class="text-nowrap">
+                                    <button class="btn btn-outline-secondary btn-sm" @click="downloadBackup(item)"><i class="fas fa-download"></i></button>
+                                    <button class="btn btn-outline-danger btn-sm" :disabled="backupBusy" @click="restoreBackup(item)"><i class="fas fa-clock-rotate-left me-1"></i>恢复</button>
+                                </td>
+                            </tr>
+                            <tr v-if="backups.length===0"><td colspan="4" class="text-center text-muted py-5">还没有历史备份</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p class="text-muted small mt-3 mb-0">手动恢复会覆盖当前采集站和设置。恢复完成后前台搜索缓存会自动清空。</p>
+        </div>
+
+        <!-- 教程 -->
+        <div v-show="tab==='guide'" class="card p-4">
+            <h5 class="mb-4"><i class="fas fa-graduation-cap text-danger me-1"></i>如何找到并添加采集站</h5>
+            <div style="counter-reset:step">
+                <div class="step">
+                    <h6>先搞清楚要填什么</h6>
+                    <p class="small text-muted mb-2">
+                        本项目的采集站必须是 <strong>Maccms V10 的 JSON 接口</strong>，不是网站首页，也不是播放页。
+                        常见形式如下（末尾有没有斜杠都行）：
+                    </p>
+                    <pre class="code">https://api.example.com/api.php/provide/vod
+https://example.com/inc/apijson.php</pre>
+                </div>
+
+                <div class="step">
+                    <h6>用谷歌搜索采集站</h6>
+                    <p class="small text-muted mb-2">在 Google 里搜索下面任意一个关键词组合，能找到很多公开的采集接口：</p>
+                    <ul class="small mb-2">
+                        <li><a href="https://www.google.com/search?q=%22api.php%2Fprovide%2Fvod%22" target="_blank" rel="noopener">"api.php/provide/vod"</a></li>
+                        <li><a href="https://www.google.com/search?q=inurl%3A%22api.php%2Fprovide%2Fvod%22" target="_blank" rel="noopener">inurl:"api.php/provide/vod"</a></li>
+                        <li><a href="https://www.google.com/search?q=%22maccms%22+%22%E9%87%87%E9%9B%86%E6%8E%A5%E5%8F%A3%22" target="_blank" rel="noopener">maccms 采集接口</a></li>
+                        <li><a href="https://www.google.com/search?q=%22inc%2Fapijson.php%22" target="_blank" rel="noopener">"inc/apijson.php"</a></li>
+                    </ul>
+                    <p class="small text-muted mb-0">也可以搜「影视采集站 分享」「Maccms 资源站 接口」等中文关键词。</p>
+                </div>
+
+                <div class="step">
+                    <h6>验证接口是不是真的能用</h6>
+                    <p class="small text-muted mb-2">把地址复制到浏览器，后面加上 <code>?ac=list&amp;pg=1</code>：</p>
+                    <pre class="code">https://api.example.com/api.php/provide/vod?ac=list&amp;pg=1</pre>
+                    <p class="small text-muted mb-2">如果看到类似下面的 JSON，说明格式正确：</p>
+                    <pre class="code">{
+  "code": 1,
+  "msg": "数据列表",
+  "list": [
+    { "vod_id": 123, "vod_name": "示例电影", "vod_pic": "https://..." }
+  ]
+}</pre>
+                    <div class="hint">看到一整页网页、XML、或者 404/500，都说明不是可用的 JSON 采集接口，换一个。</div>
+                </div>
+
+                <div class="step">
+                    <h6>添加或批量导入</h6>
+                    <p class="small text-muted mb-2">
+                        单个接口可以在「采集站管理」填写名称和地址，点 <strong>测试并添加</strong>。
+                        手里已经有 TVBox 配置或一堆接口时，打开 <strong>「导入采集源」</strong> 更快：
+                    </p>
+                    <ul class="small text-muted mb-2">
+                        <li><strong>TVBox 配置：</strong>每行粘贴一个配置地址，支持明文、Base64、图片隐写、2423/2324 加密和 urls 仓库。</li>
+                        <li><strong>苹果CMS 接口：</strong>每行一个，写成 <code>名称,https://example.com/api.php/provide/vod</code> 或只填地址。</li>
+                        <li>点 <strong>解析并查重</strong> 先看结果。已存在的接口会标灰，新接口勾选后再导入。</li>
+                    </ul>
+                    <div class="hint">
+                        TVBox 里的 <code>csp_</code> 内置源、Jar 源需要播放器自己运行，网页后台无法直接使用，导入时会自动跳过并写明原因。
+                    </div>
+                </div>
+
+                <div class="step">
+                    <h6>常见问题</h6>
+                    <table class="table table-sm small mt-1">
+                        <tbody>
+                            <tr><td class="text-muted" style="width:140px">测试超时</td><td>接口服务器慢或被墙，换个站；也可以调大环境变量 <code>TEST_TIMEOUT</code>。</td></tr>
+                            <tr><td class="text-muted">返回 HTML / XML</td><td>不是 JSON 接口，或者地址少了 <code>/api.php/provide/vod</code> 这一段。</td></tr>
+                            <tr><td class="text-muted">接口能用但搜不到片</td><td>该站资源少，属于正常情况；多添加几个站即可互补。</td></tr>
+                            <tr><td class="text-muted">搜索很慢</td><td>减少启用站点数，或把慢站关掉；搜索默认 6 秒超时。</td></tr>
+                            <tr><td class="text-muted">添加后前台搜不到</td><td>确认该行是「启用」状态；刚添加的站点可能需要等它自己缓存更新，换个关键词再试。</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="step">
+                    <h6>网盘搜索</h6>
+                    <p class="small text-muted mb-0">
+                        在「网盘搜索」页填 PanSou 地址即可。用户搜索时会多出一个「网盘资源」标签页，
+                        显示夸克 / 百度 / 阿里 / UC 等分享链接和提取码。
+                    </p>
+                </div>
+
+                <div class="step">
+                    <h6>播放直连与线路切换</h6>
+                    <p class="small text-muted mb-2">
+                        前台和安卓客户端会直接连接采集站的播放地址，视频与 m3u8 分片不经过本站服务器中转。
+                        用户和源站之间的线路越好，播放越顺畅。
+                    </p>
+                    <p class="small text-muted mb-0">
+                        当前线路播放失败时只提示手动切换，不会自动换源。
+                        如果提示跨域错误或 m3u8 无法加载，通常是源站限制，换其他线路即可。
+                    </p>
+                    <p class="small text-muted mb-0 mt-2">
+                        播放器可单独调用：<code>/player/?url=你的m3u8地址&amp;name=影片名</code>。
+                    </p>
+                </div>
+
+                <div class="step">
+                    <h6>PING 巡检</h6>
+                    <p class="small text-muted mb-0">
+                        服务每 10 分钟对启用的采集站做一次 HTTP PING。连续失败 3 次的站点会临时冷却 5 分钟，之后自动重新参与搜索；
+                        不会永久关闭。后台「采集站管理」会显示延迟、成功率和冷却剩余时间，也可以点「PING 巡检」立即检查。
+                        PING 只代表站点能连通，不保证接口一定返回可播放的 m3u8。
+                    </p>
+                </div>
+
+                <div class="step">
+                    <h6>备份与恢复</h6>
+                    <p class="small text-muted mb-0">
+                        后台「备份与恢复」可以下载当前配置、立即备份、恢复历史备份，或上传之前下载的 JSON。
+                        服务每天自动备份一次，保留最近 7 份，文件在 <code>data/backups/</code>。
+                    </p>
+                </div>
+            </div>
+
+            <div class="hint mt-2">
+                <strong>免责声明：</strong>采集站与网盘资源均由第三方提供，本项目只做技术聚合，不存储、不发布任何影视内容。
+                请只接入你有权使用的接口，并遵守当地法律法规。
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.4.27/vue.global.prod.min.js"></script>
+<script>
+const { createApp } = Vue;
+
+createApp({
+    data() {
+        return {
+            loggedIn: false, password: '', loginError: '', loggingIn: false,
+            tab: 'sites', sites: [],
+            settings: {
+                pansouUrl: '', pansouToken: '', pansouEnabled: true,
+                liveEnabled: true, liveSources: [],
+                tmdbCredential: '', tmdbConfigured: false, tmdbType: 'none', tmdbSource: 'none', tmdbCredentialHint: '',
+                tmdbProxyUrl: '', tmdbImageProxyUrl: '', tmdbProxyConfigured: false, tmdbProxySource: 'default',
+                tmdbApiEndpoint: '', tmdbImageEndpoint: ''
+            },
+            showTmdbCredential: false, tmdbSaving: false, tmdbTesting: false, tmdbResult: null,
+            client: {
+                appName: '宝拓影视', serverUrl: '', versionName: '1.0.0', versionCode: 1,
+                iconVersion: 0, iconUrl: '', buildStatus: 'idle', buildMessage: '',
+                buildRunning: false, buildQueued: false, artifactReady: false,
+                apkSize: 0, downloadUrl: ''
+            },
+            clientSaving: false, clientMessage: null, clientTimer: null,
+            status: {}, testingAll: false,
+            healthRunning: false, healthLastRun: 0,
+            adapters: [], adapterLoading: false, adapterMessage: null,
+            form: { mode: 'maccms', name: '', api: '', adapter: '', baseUrl: '', adapterConfig: '{}' },
+            formResult: null, adding: false,
+            importMode: 'tvbox', tvboxText: '', maccmsText: '', importParsing: false, importImporting: false,
+            importCandidates: [], importErrors: [], importStats: null, importMessage: null,
+            pansouResult: null,
+            liveTest: {}, liveSaving: false,
+            backups: [], backupBusy: false, backupMessage: null
+        };
+    },
+    computed: {
+        activeCount() { return this.sites.filter(s => s.active).length; },
+        importSelectedCount() { return this.importCandidates.filter(item => item.selected && !item.existing).length; },
+        tmdbDetectedType() {
+            const value = String(this.settings.tmdbCredential || '').trim();
+            if (value) return /eyJ/i.test(value) || value.length > 80 ? 'Read Access Token（Bearer）' : 'API Key（32 位短密钥）';
+            if (this.settings.tmdbConfigured) {
+                return this.settings.tmdbType === 'bearer' ? 'Read Access Token（Bearer）' : 'API Key（32 位短密钥）';
+            }
+            return '尚未填写';
+        },
+        tmdbAccessLabel() {
+            if (this.settings.tmdbProxyUrl || this.settings.tmdbImageProxyUrl) return '后台反代';
+            if (this.settings.tmdbProxySource === 'env') return '环境变量反代';
+            return '服务器直连';
+        }
+    },
+        mounted() { this.checkLogin(); },
+    methods: {
+        async api(url, options) {
+            const res = await fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, options || {}));
+            let data = {};
+            try { data = await res.json(); } catch (e) { }
+            if (res.status === 401) { this.loggedIn = false; throw new Error('登录已过期，请重新登录'); }
+            return { res, data };
+        },
+        async checkLogin() {
+            try {
+                const { data } = await this.api('/api/admin/me');
+                if (data.loggedIn) { this.loggedIn = true; await this.loadSites(); await this.loadAdapters(); await this.loadClient(); }
+            } catch (e) { }
+        },
+        async login() {
+            this.loginError = ''; this.loggingIn = true;
+            try {
+                const { res, data } = await this.api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: this.password }) });
+                if (data.success) { this.loggedIn = true; this.password = ''; await this.loadSites(); await this.loadAdapters(); await this.loadClient(); }
+                else this.loginError = data.error || (res.status === 429 ? '尝试次数过多' : '密码不正确');
+            } catch (e) { this.loginError = '无法连接服务器'; }
+            this.loggingIn = false;
+        },
+        async logout() {
+            try { await this.api('/api/admin/logout', { method: 'POST' }); } catch (e) { }
+            if (this.clientTimer) { clearTimeout(this.clientTimer); this.clientTimer = null; }
+            this.loggedIn = false; this.sites = []; this.adapters = []; this.clientMessage = null;
+        },
+        async loadSites() {
+            const { data } = await this.api('/api/admin/sites');
+            if (data.sites) {
+                this.sites = data.sites.map(s => Object.assign({}, s, { _originalKey: s.key }));
+                this.settings = Object.assign({
+                    pansouUrl: '', pansouToken: '', pansouEnabled: true,
+                    liveEnabled: true, liveSources: [],
+                    tmdbCredential: '', tmdbConfigured: false, tmdbType: 'none', tmdbSource: 'none', tmdbCredentialHint: '',
+                    tmdbProxyUrl: '', tmdbImageProxyUrl: '', tmdbProxyConfigured: false, tmdbProxySource: 'default',
+                    tmdbApiEndpoint: '', tmdbImageEndpoint: ''
+                }, data.settings || {});
+                this.healthLastRun = data.health && data.health.lastRun || 0;
+            }
+        },
+        async loadAdapters() {
+            try {
+                const { data } = await this.api('/api/admin/adapters');
+                if (data.adapters) {
+                    this.adapters = data.adapters;
+                    if (!this.form.adapter && this.adapters.length) this.form.adapter = this.adapters[0].id;
+                }
+            } catch (e) { }
+        },
+        async reloadAdapters() {
+            this.adapterLoading = true;
+            this.adapterMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/adapters/reload', { method: 'POST' });
+                if (data.success) {
+                    this.adapters = data.adapters || [];
+                    if (!this.adapters.some(item => item.id === this.form.adapter)) {
+                        this.form.adapter = this.adapters[0] ? this.adapters[0].id : '';
+                    }
+                    this.adapterMessage = {
+                        ok: true,
+                        text: '已重新加载 ' + this.adapters.length + ' 个适配器' + (data.lastError ? '；最近错误：' + data.lastError : '')
+                    };
+                } else {
+                    this.adapterMessage = { ok: false, text: data.error || data.lastError || '重载失败' };
+                }
+            } catch (e) {
+                this.adapterMessage = { ok: false, text: e.message || '重载失败' };
+            }
+            this.adapterLoading = false;
+        },
+        openClientTab() {
+            this.tab = 'client';
+            if (!this.client.serverUrl) this.client.serverUrl = window.location.origin;
+            this.loadClient().catch(() => { });
+        },
+        async loadClient() {
+            const { data } = await this.api('/api/admin/client');
+            if (data.client) {
+                this.client = Object.assign({}, this.client, data.client);
+                if (this.client.buildRunning || this.client.buildQueued) this.startClientPoll();
+            }
+        },
+        startClientPoll() {
+            if (this.clientTimer) return;
+            this.clientTimer = setTimeout(async () => {
+                this.clientTimer = null;
+                try { await this.loadClient(); } catch (e) { }
+            }, 2500);
+        },
+        useCurrentOrigin() {
+            this.client.serverUrl = window.location.origin;
+        },
+        async saveClient() {
+            if (!this.client.appName) return alert('请填写应用名称');
+            if (!this.client.serverUrl) return alert('请填写手机能访问的服务器地址');
+            this.clientSaving = true;
+            this.clientMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/client', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        appName: this.client.appName,
+                        serverUrl: this.client.serverUrl,
+                        versionName: this.client.versionName,
+                        versionCode: this.client.versionCode
+                    })
+                });
+                if (data.success) {
+                    this.client = Object.assign({}, this.client, data.client);
+                    this.clientMessage = { ok: true, text: data.queued ? '配置已保存，正在自动生成 APK。' : '配置已保存。' };
+                    if (this.client.buildRunning || this.client.buildQueued) this.startClientPoll();
+                } else {
+                    this.clientMessage = { ok: false, text: data.error || '保存失败' };
+                }
+            } catch (e) {
+                this.clientMessage = { ok: false, text: e.message || '保存失败' };
+            }
+            this.clientSaving = false;
+        },
+        async rebuildClient() {
+            this.clientMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/client/build', { method: 'POST' });
+                if (data.success) {
+                    this.client = Object.assign({}, this.client, data.client);
+                    this.clientMessage = { ok: true, text: '已重新排队生成 APK。' };
+                    this.startClientPoll();
+                } else {
+                    this.clientMessage = { ok: false, text: data.error || '无法开始生成' };
+                }
+            } catch (e) {
+                this.clientMessage = { ok: false, text: e.message || '无法开始生成' };
+            }
+        },
+        pickIcon() {
+            if (this.$refs.iconInput) this.$refs.iconInput.click();
+        },
+        async uploadIcon(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (!file.type || !file.type.startsWith('image/')) return alert('请选择图片文件');
+            if (file.size > 8 * 1024 * 1024) return alert('图片不能超过 8MB');
+            let source;
+            try {
+                source = await createImageBitmap(file);
+            } catch (e) {
+                source = await new Promise((resolve, reject) => {
+                    const img = new Image();
+                    const objectUrl = URL.createObjectURL(file);
+                    img.onload = () => { URL.revokeObjectURL(objectUrl); resolve(img); };
+                    img.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error('无法读取图片')); };
+                    img.src = objectUrl;
+                });
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0b0b0c';
+            ctx.fillRect(0, 0, 512, 512);
+            const scale = Math.max(512 / source.width, 512 / source.height);
+            const width = source.width * scale;
+            const height = source.height * scale;
+            ctx.drawImage(source, (512 - width) / 2, (512 - height) / 2, width, height);
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 0.95));
+            if (!blob) return alert('处理图片失败');
+            this.clientSaving = true;
+            this.clientMessage = null;
+            try {
+                const res = await fetch('/api/admin/client/icon', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'image/png' },
+                    body: blob
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.status === 401) this.loggedIn = false;
+                if (data.success) {
+                    this.client = Object.assign({}, this.client, data.client);
+                    this.clientMessage = { ok: true, text: data.queued ? '图标已上传，正在自动重新生成 APK。' : '图标已上传。' };
+                    if (this.client.buildRunning || this.client.buildQueued) this.startClientPoll();
+                } else {
+                    this.clientMessage = { ok: false, text: data.error || '图标上传失败' };
+                }
+            } catch (e) {
+                this.clientMessage = { ok: false, text: e.message || '图标上传失败' };
+            }
+            this.clientSaving = false;
+        },
+        async removeIcon() {
+            try {
+                const { data } = await this.api('/api/admin/client/icon', { method: 'DELETE' });
+                if (data.success) {
+                    this.client = Object.assign({}, this.client, data.client);
+                    this.clientMessage = { ok: true, text: data.queued ? '已恢复默认图标，正在重新生成 APK。' : '已恢复默认图标。' };
+                    if (this.client.buildRunning || this.client.buildQueued) this.startClientPoll();
+                } else {
+                    this.clientMessage = { ok: false, text: data.error || '操作失败' };
+                }
+            } catch (e) {
+                this.clientMessage = { ok: false, text: e.message || '操作失败' };
+            }
+        },
+        formatSize(bytes) {
+            const value = Number(bytes) || 0;
+            if (value >= 1024 * 1024) return (value / 1024 / 1024).toFixed(1) + ' MB';
+            if (value >= 1024) return (value / 1024).toFixed(0) + ' KB';
+            return value + ' B';
+        },
+        async addSite(withTest) {
+            if (!this.form.name) return alert('请填写站点名称');
+            const body = { name: this.form.name, test: withTest };
+            if (this.form.mode === 'adapter') {
+                if (!this.form.adapter) return alert('请先选择适配器');
+                let adapterConfig = {};
+                try {
+                    adapterConfig = this.form.adapterConfig.trim() ? JSON.parse(this.form.adapterConfig) : {};
+                } catch (e) {
+                    return alert('适配器配置不是有效 JSON：' + e.message);
+                }
+                Object.assign(body, {
+                    adapter: this.form.adapter,
+                    baseUrl: this.form.baseUrl,
+                    adapterConfig
+                });
+            } else {
+                if (!this.form.api) return alert('请填写 Maccms API 地址');
+                body.api = this.form.api;
+            }
+            this.adding = true; this.formResult = null;
+            try {
+                const { data } = await this.api('/api/admin/sites', {
+                    method: 'POST',
+                    body: JSON.stringify(body)
+                });
+                if (data.success) {
+                    this.formResult = withTest ? Object.assign({ ok: true }, data.test) : null;
+                    if (withTest && data.test && !data.test.ok) this.formResult = data.test;
+                    if (!withTest || (data.test && data.test.ok)) {
+                        this.form = {
+                            mode: this.form.mode,
+                            name: '',
+                            api: '',
+                            adapter: this.form.adapter,
+                            baseUrl: '',
+                            adapterConfig: this.form.adapterConfig
+                        };
+                    }
+                    await this.loadSites();
+                    if (data.test) this.status[data.site.key] = data.test;
+                } else {
+                    this.formResult = { ok: false, message: data.error };
+                }
+            } catch (e) { this.formResult = { ok: false, message: e.message }; }
+            this.adding = false;
+        },
+        async testOne(site) {
+            const key = site.key;
+            this.status[key] = { loading: true };
+            try {
+                const target = site._originalKey || site.key;
+                const { data } = await this.api('/api/check?key=' + encodeURIComponent(target));
+                this.status[key] = { ok: Boolean(data.ok), latency: data.latency || 0, message: data.message, status: data.status };
+            } catch (e) { this.status[key] = { ok: false }; }
+        },
+        async testAll() {
+            this.testingAll = true;
+            for (const site of this.sites) await this.testOne(site);
+            this.testingAll = false;
+        },
+        mergeHealth(list) {
+            const map = new Map((list || []).map(item => [item.key, item]));
+            this.sites.forEach(site => {
+                if (map.has(site.key)) site.health = map.get(site.key);
+            });
+        },
+        async checkHealthOne(site) {
+            if (!site || !site.key) return;
+            this.healthRunning = true;
+            try {
+                const { data } = await this.api('/api/admin/health/check', {
+                    method: 'POST',
+                    body: JSON.stringify({ key: site.key })
+                });
+                if (data.success) {
+                    this.mergeHealth(data.sites);
+                    this.healthLastRun = data.lastRun || this.healthLastRun;
+                }
+            } catch (e) {
+                this.backupMessage = { ok: false, text: e.message };
+            }
+            this.healthRunning = false;
+        },
+        async checkHealthAll() {
+            this.healthRunning = true;
+            this.backupMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/health/check', {
+                    method: 'POST',
+                    body: JSON.stringify({})
+                });
+                if (data.success) {
+                    this.mergeHealth(data.sites);
+                    this.healthLastRun = data.lastRun || this.healthLastRun;
+                    this.status = {};
+                    await this.loadSites();
+                }
+            } catch (e) {
+                alert(e.message || '巡检失败');
+            }
+            this.healthRunning = false;
+        },
+        async saveSite(site) {
+            if (!site.name) return alert('名称不能为空');
+            if (!site.adapter && !site.api) return alert('API 地址不能为空');
+            const body = { name: site.name, active: site.active, key: site.key };
+            if (site.adapter) {
+                Object.assign(body, {
+                    adapter: site.adapter,
+                    baseUrl: site.baseUrl || '',
+                    adapterConfig: site.adapterConfig || {}
+                });
+            } else {
+                body.api = site.api;
+            }
+            try {
+                const { data } = await this.api('/api/admin/sites/' + encodeURIComponent(site._originalKey || site.key), {
+                    method: 'PUT',
+                    body: JSON.stringify(body)
+                });
+                if (data.success) {
+                    site._originalKey = data.site.key;
+                    await this.loadSites();
+                    alert('已保存');
+                } else alert(data.error || '保存失败');
+            } catch (e) { alert(e.message); }
+        },
+        async removeSite(site) {
+            if (!confirm('确定删除「' + site.name + '」吗？')) return;
+            try {
+                const { data } = await this.api('/api/admin/sites/' + encodeURIComponent(site._originalKey || site.key), { method: 'DELETE' });
+                if (data.success) await this.loadSites();
+                else alert(data.error || '删除失败');
+            } catch (e) { alert(e.message); }
+        },
+        switchImportMode(mode) {
+            if (this.importMode === mode) return;
+            this.importMode = mode;
+            this.importCandidates = [];
+            this.importErrors = [];
+            this.importStats = null;
+            this.importMessage = null;
+        },
+        clearImport() {
+            if (this.importMode === 'tvbox') this.tvboxText = '';
+            else this.maccmsText = '';
+            this.importCandidates = [];
+            this.importErrors = [];
+            this.importStats = null;
+            this.importMessage = null;
+        },
+        async previewImport() {
+            const input = this.importMode === 'tvbox' ? this.tvboxText : this.maccmsText;
+            if (!input.trim()) return alert(this.importMode === 'tvbox' ? '请先粘贴 TVBox 配置地址' : '请先粘贴苹果CMS接口');
+            this.importParsing = true;
+            this.importCandidates = [];
+            this.importErrors = [];
+            this.importStats = null;
+            this.importMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/import/preview', {
+                    method: 'POST',
+                    body: JSON.stringify({ mode: this.importMode, input })
+                });
+                if (data.success) {
+                    this.importCandidates = (data.candidates || []).map(item => Object.assign({}, item, { selected: item.existing ? false : item.selected !== false }));
+                    this.importErrors = data.errors || [];
+                    this.importStats = data.stats || null;
+                    const count = this.importCandidates.length;
+                    const fresh = this.importCandidates.filter(item => !item.existing).length;
+                    this.importMessage = count
+                        ? { ok: true, text: '解析到 ' + count + ' 个接口，其中新增 ' + fresh + ' 个，已存在 ' + (count - fresh) + ' 个' }
+                        : { ok: false, text: '没有找到可用的 Maccms 直连接口，csp_ 内置源无法直接导入' };
+                } else {
+                    this.importMessage = { ok: false, text: data.error || '解析失败' };
+                }
+            } catch (e) {
+                this.importMessage = { ok: false, text: e.message || '解析失败' };
+            }
+            this.importParsing = false;
+        },
+        selectAllImport() {
+            this.importCandidates.forEach(item => { if (!item.existing) item.selected = true; });
+        },
+        async importSelected() {
+            const selected = this.importCandidates.filter(item => item.selected && !item.existing);
+            if (!selected.length) return alert('请先选择要导入的接口');
+            this.importImporting = true;
+            this.importMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/import/sites', {
+                    method: 'POST',
+                    body: JSON.stringify({ sites: selected.map(item => ({ name: item.name, api: item.api })) })
+                });
+                if (data.success) {
+                    const added = data.details && Array.isArray(data.details.added) ? data.details.added : [];
+                    const addedApis = new Set(added.map(item => item.api));
+                    this.importCandidates.forEach(item => {
+                        if (addedApis.has(item.api)) { item.existing = true; item.selected = false; }
+                    });
+                    const parts = ['已导入 ' + data.added + ' 个'];
+                    if (data.skipped) parts.push('跳过 ' + data.skipped + ' 个已存在');
+                    if (data.failed) parts.push('失败 ' + data.failed + ' 个');
+                    this.importMessage = { ok: true, text: parts.join('，') };
+                    await this.loadSites();
+                } else {
+                    this.importMessage = { ok: false, text: data.error || '导入失败' };
+                }
+            } catch (e) {
+                this.importMessage = { ok: false, text: e.message || '导入失败' };
+            }
+            this.importImporting = false;
+        },
+        exportSites() {
+            const blob = new Blob([JSON.stringify({ sites: this.sites }, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'baotuo-video-sites.json';
+            a.click();
+            URL.revokeObjectURL(a.href);
+        },
+        openBackupTab() {
+            this.tab = 'backup';
+            this.loadBackups().catch(() => { });
+        },
+        async loadBackups() {
+            const { data } = await this.api('/api/admin/backups');
+            if (data.success) this.backups = data.backups || [];
+        },
+        async createBackup() {
+            this.backupBusy = true;
+            this.backupMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/backups', { method: 'POST' });
+                if (data.success) {
+                    this.backups = data.backups || [];
+                    this.backupMessage = { ok: true, text: '已创建备份：' + data.backup.name };
+                } else {
+                    this.backupMessage = { ok: false, text: data.error || '备份失败' };
+                }
+            } catch (e) {
+                this.backupMessage = { ok: false, text: e.message };
+            }
+            this.backupBusy = false;
+        },
+        downloadBackup(item) {
+            window.location.href = '/api/admin/backups/' + encodeURIComponent(item.name);
+        },
+        async restoreBackup(item) {
+            if (!confirm('确定恢复备份「' + item.name + '」吗？当前采集站和设置会被覆盖。')) return;
+            this.backupBusy = true;
+            this.backupMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/backups/' + encodeURIComponent(item.name) + '/restore', { method: 'POST' });
+                if (data.success) {
+                    this.backupMessage = { ok: true, text: '已恢复，共 ' + data.sites + ' 个采集站' };
+                    await this.loadSites();
+                    await this.loadBackups();
+                } else {
+                    this.backupMessage = { ok: false, text: data.error || '恢复失败' };
+                }
+            } catch (e) {
+                this.backupMessage = { ok: false, text: e.message };
+            }
+            this.backupBusy = false;
+        },
+        pickRestoreFile() {
+            if (this.$refs.restoreInput) this.$refs.restoreInput.click();
+        },
+        async restoreFile(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            if (file.size > 5 * 1024 * 1024) return alert('备份文件不能超过 5MB');
+            let content;
+            try { content = await file.text(); } catch (e) { return alert('无法读取文件'); }
+            if (!confirm('确定用「' + file.name + '」覆盖当前采集站和设置吗？')) return;
+            this.backupBusy = true;
+            this.backupMessage = null;
+            try {
+                const { data } = await this.api('/api/admin/restore', {
+                    method: 'POST',
+                    body: JSON.stringify({ content })
+                });
+                if (data.success) {
+                    this.backupMessage = { ok: true, text: '已从文件恢复，共 ' + data.sites + ' 个采集站' };
+                    await this.loadSites();
+                    await this.loadBackups();
+                } else {
+                    this.backupMessage = { ok: false, text: data.error || '恢复失败' };
+                }
+            } catch (e) {
+                this.backupMessage = { ok: false, text: e.message };
+            }
+            this.backupBusy = false;
+        },
+        formatDateTime(value) {
+            if (!value) return '-';
+            const date = new Date(value);
+            return isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN');
+        },
+        async saveTmdb() {
+            const credential = String(this.settings.tmdbCredential || '').trim();
+            const proxyUrl = String(this.settings.tmdbProxyUrl || '').trim();
+            const imageProxyUrl = String(this.settings.tmdbImageProxyUrl || '').trim();
+            if (!credential && !this.settings.tmdbConfigured && !proxyUrl && !imageProxyUrl) {
+                this.tmdbResult = { success: false, error: '请先填写 TMDb 凭据或反代地址' };
+                return;
+            }
+            this.tmdbSaving = true;
+            this.tmdbResult = null;
+            try {
+                const payload = { tmdbProxyUrl: proxyUrl, tmdbImageProxyUrl: imageProxyUrl };
+                if (credential) payload.tmdbCredential = credential;
+                const { data } = await this.api('/api/admin/settings', {
+                    method: 'PUT',
+                    body: JSON.stringify(payload)
+                });
+                if (data.success) {
+                    this.settings = Object.assign({}, this.settings, data.settings || {}, { tmdbCredential: '' });
+                    const parts = ['TMDb 设置已保存'];
+                    if (credential) parts.push('凭据已更新');
+                    parts.push(proxyUrl || imageProxyUrl ? '已启用反代' : '当前为服务器直连');
+                    this.tmdbResult = { success: true, message: parts.join('，') };
+                } else {
+                    this.tmdbResult = { success: false, error: data.error || '保存失败' };
+                }
+            } catch (e) {
+                this.tmdbResult = { success: false, error: e.message || '保存失败' };
+            }
+            this.tmdbSaving = false;
+        },
+        async clearTmdb() {
+            if (!window.confirm('清除后台保存的 TMDb 凭据？环境变量中的凭据不受影响。')) return;
+            this.tmdbSaving = true;
+            this.tmdbResult = null;
+            try {
+                const { data } = await this.api('/api/admin/settings', {
+                    method: 'PUT',
+                    body: JSON.stringify({ tmdbCredential: '' })
+                });
+                if (data.success) {
+                    this.settings = Object.assign({}, this.settings, data.settings || {}, { tmdbCredential: '' });
+                    this.tmdbResult = { success: true, message: data.settings && data.settings.tmdbSource === 'env' ? '后台凭据已清除，当前仍在使用环境变量' : '后台凭据已清除' };
+                } else {
+                    this.tmdbResult = { success: false, error: data.error || '清除失败' };
+                }
+            } catch (e) {
+                this.tmdbResult = { success: false, error: e.message || '清除失败' };
+            }
+            this.tmdbSaving = false;
+        },
+        async testTmdb() {
+            this.tmdbTesting = true;
+            this.tmdbResult = null;
+            try {
+                const { data } = await this.api('/api/admin/tmdb/test', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        credential: this.settings.tmdbCredential,
+                        proxyUrl: this.settings.tmdbProxyUrl,
+                        imageProxyUrl: this.settings.tmdbImageProxyUrl
+                    })
+                });
+                this.tmdbResult = data;
+            } catch (e) {
+                this.tmdbResult = { success: false, error: e.message || '测试失败' };
+            }
+            this.tmdbTesting = false;
+        },
+        async saveSettings() {
+            try {
+                const { data } = await this.api('/api/admin/settings', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        pansouUrl: this.settings.pansouUrl,
+                        pansouToken: this.settings.pansouToken,
+                        pansouEnabled: this.settings.pansouEnabled
+                    })
+                });
+                if (data.success) { this.settings = data.settings; alert('配置已保存'); }
+                else alert(data.error || '保存失败');
+            } catch (e) { alert(e.message); }
+        },
+        async testPansou() {
+            this.pansouResult = null;
+            try {
+                const { data } = await this.api('/api/admin/pansou/test', { method: 'POST', body: JSON.stringify({ url: this.settings.pansouUrl }) });
+                this.pansouResult = data;
+            } catch (e) { this.pansouResult = { success: false, error: e.message }; }
+        },
+        addLiveSource() {
+            this.settings.liveSources.push({ name: '', url: '', enabled: true });
+        },
+        removeLiveSource(index) {
+            this.settings.liveSources.splice(index, 1);
+        },
+        async testLiveSource(source) {
+            if (!source || !source.url) return;
+            const key = source.url;
+            this.liveTest[key] = { loading: true, success: false };
+            try {
+                const { data } = await this.api('/api/admin/live/test', {
+                    method: 'POST',
+                    body: JSON.stringify({ name: source.name, url: source.url })
+                });
+                this.liveTest[key] = Object.assign({ loading: false }, data);
+            } catch (e) {
+                this.liveTest[key] = { loading: false, success: false, error: e.message || '测试失败' };
+            }
+        },
+        async saveLiveSettings() {
+            this.liveSaving = true;
+            try {
+                const { data } = await this.api('/api/admin/settings', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        liveEnabled: this.settings.liveEnabled,
+                        liveSources: this.settings.liveSources
+                    })
+                });
+                if (data.success) {
+                    this.settings = Object.assign({}, this.settings, data.settings || {});
+                    alert('直播配置已保存');
+                } else {
+                    alert(data.error || '保存失败');
+                }
+            } catch (e) {
+                alert(e.message || '保存失败');
+            }
+            this.liveSaving = false;
+        }
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+{
+  "name": "宝拓影视",
+  "short_name": "宝拓影视",
+  "description": "私人影视聚合平台，支持搜索、TMDb 影视资料、网盘资源与安卓客户端。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#0b0b0b",
+  "categories": [
+    "entertainment",
+    "video"
+  ],
+  "shortcuts": [
+    {
+      "name": "电视直播",
+      "short_name": "直播",
+      "url": "/live",
+      "icons": [
+        {
+          "src": "/assets/baotuo-video-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "src": "/assets/baotuo-video-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/baotuo-video-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
