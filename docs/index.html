@@ -158,6 +158,7 @@ cd baotuo-yingshi
 cp .env.example .env
 docker compose pull
 docker compose up -d</code></pre>
+            <p>Intel/AMD 64 位默认使用完整版。ARM64 设备请先在 <code>.env</code> 中设置 <code>BAOTUO_IMAGE=ghcr.io/baotuo88/baotuo-yingshi:lite</code>；轻量版保留观影服务，但不能在后台生成 APK。</p>
             <p>启动后访问：</p>
             <ul>
                 <li>主站：<code>http://服务器IP:3000</code></li>

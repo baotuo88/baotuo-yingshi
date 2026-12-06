@@ -24,7 +24,16 @@
 
 ## 部署
 
-需要 Docker 20.10+ 和 Docker Compose v2。默认从 GHCR 拉取 `ghcr.io/baotuo88/baotuo-yingshi:latest`，无需在部署设备编译。标准镜像含 Android APK 工具，当前发布 `linux/amd64`（Intel/AMD 64 位），不提供原生 ARM 镜像。
+需要 Docker 20.10+ 和 Docker Compose v2。无需在部署设备编译；根据设备和功能选择主站镜像：
+
+| 标签 | Linux 设备 | 后台生成 Android APK | 适用场景 |
+| --- | --- | --- | --- |
+| `latest`（默认） | amd64 | 支持 | Intel/AMD 服务器，需要定制客户端 |
+| `lite` | amd64、arm64 | 不支持；可下载数据目录中已有的 APK | ARM64 NAS、只需要观影服务的设备 |
+
+ARM64 设备首次部署前，在 `.env` 添加 `BAOTUO_IMAGE=ghcr.io/baotuo88/baotuo-yingshi:lite`。两个版本共用 Compose 和 `./data` 挂载；切换前备份整个 `data/`（含 APK 签名），不要同时启动两个实例写入同一目录。可固定版本，例如发布 `v1.0.0` 后使用 `:v1.0.0-lite`。新标签只有在对应 GitHub Actions 发布成功后才能拉取。
+
+[开发路线与轻量版验收清单](docs/roadmap.md)
 
 将 [docker-compose.yml](docker-compose.yml) 和 [.env.example](.env.example) 下载到同一目录，把 `.env.example` 复制为 `.env`，先将 `ADMIN_PASSWORD` 改为强密码，再运行：
 
@@ -55,7 +64,7 @@ docker run -d --name baotuo-video \
   baotuo-video:allinone
 ```
 
-All-in-One 不包含 APK 编译组件。需要后台生成 Android 客户端时，请使用 `docker compose` 或标准 `Dockerfile`。
+All-in-One 和轻量版都不包含 APK 编译组件。需要后台生成 Android 客户端时，请在 amd64 设备上使用默认 `latest` 镜像，或用标准 `Dockerfile` 构建。
 
 ## Android 客户端
 

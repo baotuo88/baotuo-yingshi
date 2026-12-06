@@ -25,6 +25,8 @@ const DATA_FILE = process.env.DB_PATH
     : path.join(__dirname, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.dirname(DATA_FILE);
+const APK_BUILD_ENABLED = process.env.APK_BUILD_ENABLED !== '0';
+const APK_BUILD_DISABLED_MESSAGE = '当前部署已禁用 APK 生成。已有安装包仍可下载；如需生成或更新，请使用启用 APK 构建的标准版。';
 const CLIENT_DIR = path.join(DATA_DIR, 'android-client');
 const APP_APK_FILE = path.join(CLIENT_DIR, 'baotuo-video.apk');
 const APP_ICON_FILE = path.join(CLIENT_DIR, 'icon.png');
@@ -378,6 +380,7 @@ async function runClientBuildLoop() {
 }
 
 function requestClientBuild() {
+    if (!APK_BUILD_ENABLED) return false;
     if (!isApkBuilderAvailable()) {
         updateClientState({
             buildStatus: 'failed',
@@ -426,7 +429,8 @@ function adminClientState() {
         artifactReady: clientArtifactReady(client),
         buildRunning: buildState.running,
         buildQueued: buildState.queued,
-        builderAvailable: isApkBuilderAvailable(),
+        buildEnabled: APK_BUILD_ENABLED,
+        builderAvailable: APK_BUILD_ENABLED && isApkBuilderAvailable(),
         iconUrl: fs.existsSync(APP_ICON_FILE) ? `/api/app/icon?v=${client.iconVersion}` : '',
         downloadUrl: clientArtifactReady(client) ? '/api/app/download' : '',
         apkPath: fs.existsSync(APP_APK_FILE) ? APP_APK_FILE : ''
@@ -1117,7 +1121,12 @@ app.get('/api/admin/client/qr.png', requireAdmin, async (req, res) => {
     }
 });
 
-app.put('/api/admin/client', requireAdmin, (req, res) => {
+function requireApkBuildEnabled(req, res, next) {
+    if (!APK_BUILD_ENABLED) return res.status(403).json({ success: false, error: APK_BUILD_DISABLED_MESSAGE });
+    next();
+}
+
+app.put('/api/admin/client', requireAdmin, requireApkBuildEnabled, (req, res) => {
     const body = req.body || {};
     const db = getDB();
     try {
@@ -1141,14 +1150,14 @@ app.put('/api/admin/client', requireAdmin, (req, res) => {
     }
 });
 
-app.post('/api/admin/client/build', requireAdmin, (req, res) => {
+app.post('/api/admin/client/build', requireAdmin, requireApkBuildEnabled, (req, res) => {
     const client = getDB().settings.client;
     if (!client.serverUrl) return res.status(400).json({ success: false, error: '请先填写并保存服务器地址' });
     const queued = requestClientBuild();
     res.json({ success: queued, client: adminClientState(), queued });
 });
 
-app.post('/api/admin/client/icon', requireAdmin, express.raw({ type: ['image/png', 'application/octet-stream'], limit: '3mb' }), (req, res) => {
+app.post('/api/admin/client/icon', requireAdmin, requireApkBuildEnabled, express.raw({ type: ['image/png', 'application/octet-stream'], limit: '3mb' }), (req, res) => {
     try {
         const buffer = req.body;
         validatePng(buffer);
@@ -1164,7 +1173,7 @@ app.post('/api/admin/client/icon', requireAdmin, express.raw({ type: ['image/png
     }
 });
 
-app.delete('/api/admin/client/icon', requireAdmin, (req, res) => {
+app.delete('/api/admin/client/icon', requireAdmin, requireApkBuildEnabled, (req, res) => {
     try { fs.rmSync(APP_ICON_FILE, { force: true }); } catch (e) { }
     const client = updateClientState({ iconVersion: Date.now() });
     const queued = client.serverUrl ? requestClientBuild() : false;
@@ -1600,13 +1609,13 @@ app.get(['/player', '/player/'], (req, res) => {
 });
 
 if (require.main === module) {
-    resetInterruptedBuild();
+    if (APK_BUILD_ENABLED) resetInterruptedBuild();
     startBackgroundJobs();
     app.listen(PORT, () => {
         console.log(`服务已启动: http://localhost:${PORT}`);
         console.log(`后台管理: http://localhost:${PORT}/admin.html`);
         if (!process.env.ADMIN_PASSWORD) console.warn('[安全提示] 正在使用默认后台密码 admin，请设置环境变量 ADMIN_PASSWORD');
-        setTimeout(maybeBuildOnStartup, 1500);
+        if (APK_BUILD_ENABLED) setTimeout(maybeBuildOnStartup, 1500);
     });
 }
 

@@ -1,0 +1,21 @@
+FROM node:22-bookworm-slim
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    APK_BUILD_ENABLED=0 \
+    DB_PATH=/app/data/db.json
+
+# curl is used by the Compose health check; no Java, Gradle or Android SDK.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+
+COPY *.js sources.json entrypoint.sh ./
+COPY public/ ./public/
+RUN chmod +x entrypoint.sh && mkdir -p /app/data
+
+EXPOSE 3000
+ENTRYPOINT ["/app/entrypoint.sh"]

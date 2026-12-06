@@ -1,0 +1,151 @@
+name: Verify and publish lite image
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Do not let an older push finish after a newer push to the same branch.
+concurrency:
+  group: lite-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BAOTUO_IMAGE: baotuo-lite:ci
+      ADMIN_PASSWORD: smoke-test-pass
+      HEALTH_CHECK: '0'
+      RELEASE: ${{ github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v')) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Set lowercase registry path
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Build native lite image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.lite
+          platforms: linux/${{ matrix.arch }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: ${{ env.BAOTUO_IMAGE }}
+          load: true
+      - name: Verify installed runtime dependencies
+        run: docker run --rm --entrypoint npm "$BAOTUO_IMAGE" ls --omit=dev --all
+      - name: Start Compose stack and verify native dependencies
+        run: |
+          docker compose pull pansou
+          docker compose up -d --wait --wait-timeout 120
+          for service in baotuo-video pansou; do
+            id=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$id")" = 'linux/${{ matrix.arch }}'
+          done
+          docker compose exec -T baotuo-video curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --max-time 4 http://pansou:8888/api/health
+      - name: Exercise web, Android capability, and persisted site configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:3000
+          cookie="$RUNNER_TEMP/admin.cookies"
+          curl -fsS "$base/" -o /dev/null
+          curl -fsS "$base/player.html" -o /dev/null
+          curl -fsS "$base/api/config" | jq -e '.cloudEnabled == true'
+          curl -fsS "$base/api/search?wd=smoke" | jq -e '.list | type == "array"'
+          curl -fsS -c "$cookie" --json "{\"password\":\"$ADMIN_PASSWORD\"}" "$base/api/admin/login" | jq -e '.success'
+          curl -fsS -b "$cookie" "$base/api/admin/client" | jq -e '.client.buildEnabled == false and .client.builderAvailable == false'
+          status=$(curl -sS -b "$cookie" -o "$RUNNER_TEMP/build.json" -w '%{http_code}' -X POST "$base/api/admin/client/build")
+          test "$status" = 403
+          jq -e '.success == false' "$RUNNER_TEMP/build.json"
+          curl -fsS -b "$cookie" --json '{"name":"CI fixture","key":"ci-smoke","api":"https://example.invalid/api.php/provide/vod","test":false,"active":false}' "$base/api/admin/sites" | jq -e '.success'
+          docker compose up -d --no-deps --force-recreate --wait --wait-timeout 120 baotuo-video
+          curl -fsS "$base/api/sites" | jq -e 'any(.sites[]; .key == "ci-smoke")'
+      - name: Print container logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Stop smoke stack
+        if: always()
+        run: docker compose down
+      - uses: docker/login-action@v3
+        if: env.RELEASE == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Reuse the build from this runner's BuildKit cache; no public tag yet.
+      - name: Export tested platform by digest
+        id: export
+        if: env.RELEASE == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.lite
+          platforms: linux/${{ matrix.arch }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - if: env.RELEASE == 'true'
+        run: echo '${{ steps.export.outputs.digest }}' > "$RUNNER_TEMP/${{ matrix.arch }}.digest"
+      - if: env.RELEASE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lite-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.digest
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lite-digest-*
+          merge-multiple: true
+          path: digests
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=lite,enable={{is_default_branch}}
+            type=ref,event=tag,suffix=-lite
+            type=sha,suffix=-lite
+      - name: Publish tested amd64 and arm64 manifest
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          args=()
+          while IFS= read -r tag; do args+=(-t "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$image@$(cat digests/amd64.digest)" "$image@$(cat digests/arm64.digest)"
+          docker buildx imagetools inspect --raw "${args[1]}" | jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | unique == ["amd64", "arm64"]'

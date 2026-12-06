@@ -1,5 +1,6 @@
 services:
   baotuo-video:
+    # ARM64 或不需要 APK 生成时，在 .env 中将 BAOTUO_IMAGE 指向同仓库的 :lite。
     image: "${BAOTUO_IMAGE:-ghcr.io/baotuo88/baotuo-yingshi:latest}"
     container_name: baotuo-video
     restart: unless-stopped

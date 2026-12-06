@@ -587,8 +587,11 @@ https://example.com/live/hunan.m3u8</pre>
                     <div class="card p-4">
                         <h6 class="mb-1"><i class="fab fa-android text-danger me-1"></i>原生 Android 客户端</h6>
                         <p class="text-muted small mb-4">
-                            客户端直接调用本站 API，使用原生播放器，不是网页套壳。设置名称、图标和服务器地址后，服务器会自动生成带独立签名的 APK。
+                            客户端直接调用本站 API，使用原生播放器，不是网页套壳。<span v-if="client.buildEnabled">设置名称、图标和服务器地址后，服务器会自动生成带独立签名的 APK。</span>
                         </p>
+                        <div v-if="client.buildEnabled === false" class="alert alert-info py-2 small">
+                            当前部署已禁用 APK 生成。已有安装包仍可下载；如需生成或更新，请使用启用 APK 构建的标准版。
+                        </div>
                         <div v-if="sites.length===0" class="alert alert-warning py-2 small">
                             <i class="fas fa-triangle-exclamation me-1"></i>
                             你还没有添加采集站。建议先到「采集站管理」添加至少一个 Maccms 接口，否则客户端搜索为空。
@@ -597,13 +600,13 @@ https://example.com/live/hunan.m3u8</pre>
                         <div class="row g-3">
                             <div class="col-md-5">
                                 <label class="form-label small text-muted">应用名称</label>
-                                <input class="form-control" v-model.trim="client.appName" maxlength="40" placeholder="宝拓影视">
+                                <input :disabled="!client.buildEnabled" class="form-control" v-model.trim="client.appName" maxlength="40" placeholder="宝拓影视">
                             </div>
                             <div class="col-md-7">
                                 <label class="form-label small text-muted">服务器地址（手机必须能访问）</label>
                                 <div class="input-group">
-                                    <input class="form-control mono" v-model.trim="client.serverUrl" placeholder="https://tv.example.com">
-                                    <button class="btn btn-outline-secondary" type="button" @click="useCurrentOrigin">用当前地址</button>
+                                    <input :disabled="!client.buildEnabled" class="form-control mono" v-model.trim="client.serverUrl" placeholder="https://tv.example.com">
+                                    <button class="btn btn-outline-secondary" type="button" :disabled="!client.buildEnabled" @click="useCurrentOrigin">用当前地址</button>
                                 </div>
                             </div>
                         </div>
@@ -611,11 +614,11 @@ https://example.com/live/hunan.m3u8</pre>
                         <div class="row g-3 mt-1">
                             <div class="col-md-4">
                                 <label class="form-label small text-muted">版本名称</label>
-                                <input class="form-control mono" v-model.trim="client.versionName" maxlength="24" placeholder="1.0.0">
+                                <input :disabled="!client.buildEnabled" class="form-control mono" v-model.trim="client.versionName" maxlength="24" placeholder="1.0.0">
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small text-muted">版本号（整数）</label>
-                                <input class="form-control mono" type="number" min="1" v-model.number="client.versionCode" placeholder="1">
+                                <input :disabled="!client.buildEnabled" class="form-control mono" type="number" min="1" v-model.number="client.versionCode" placeholder="1">
                             </div>
                             <div class="col-md-4 d-flex align-items-end">
                                 <span class="small text-muted">修改版本号可用于覆盖更新安装</span>
@@ -647,20 +650,20 @@ https://example.com/live/hunan.m3u8</pre>
                                 <div class="small fw-semibold mb-1">客户端图标</div>
                                 <div class="small text-muted mb-2">建议上传 512×512 的 PNG，浏览器会自动裁剪为正方形。</div>
                                 <input ref="iconInput" type="file" accept="image/png,image/jpeg,image/webp" class="d-none" @change="uploadIcon">
-                                <button class="btn btn-outline-secondary btn-sm me-1" type="button" @click="pickIcon" :disabled="client.buildRunning">
+                                <button class="btn btn-outline-secondary btn-sm me-1" type="button" @click="pickIcon" :disabled="!client.buildEnabled || client.buildRunning">
                                     <i class="fas fa-upload me-1"></i>选择图片
                                 </button>
-                                <button v-if="client.iconUrl" class="btn btn-outline-danger btn-sm" type="button" @click="removeIcon" :disabled="client.buildRunning">
+                                <button v-if="client.iconUrl" class="btn btn-outline-danger btn-sm" type="button" @click="removeIcon" :disabled="!client.buildEnabled || client.buildRunning">
                                     恢复默认图标
                                 </button>
                             </div>
                         </div>
 
                         <div class="d-flex flex-wrap gap-2 mt-4">
-                            <button class="btn btn-danger" type="button" @click="saveClient" :disabled="clientSaving || client.buildRunning">
+                            <button class="btn btn-danger" type="button" @click="saveClient" :disabled="!client.buildEnabled || clientSaving || client.buildRunning">
                                 <i class="fas fa-hammer me-1"></i>{{ clientSaving ? '保存中...' : '保存并生成 APK' }}
                             </button>
-                            <button class="btn btn-outline-secondary" type="button" @click="rebuildClient" :disabled="client.buildRunning || !client.serverUrl">
+                            <button class="btn btn-outline-secondary" type="button" @click="rebuildClient" :disabled="!client.buildEnabled || client.buildRunning || !client.serverUrl">
                                 <i class="fas fa-rotate me-1"></i>重新生成
                             </button>
                             <a v-if="client.artifactReady" class="btn btn-outline-success" :href="client.downloadUrl" target="_blank">
@@ -675,20 +678,20 @@ https://example.com/live/hunan.m3u8</pre>
                             <i class="fas fa-spinner fa-spin me-1"></i>
                             {{ client.buildMessage || '正在生成 APK，通常需要 1-3 分钟，请不要关闭服务。' }}
                         </div>
-                        <div v-else-if="client.buildStatus==='failed'" class="alert alert-danger mt-3 mb-0 py-2 small">
+                        <div v-else-if="client.buildEnabled && client.buildStatus==='failed'" class="alert alert-danger mt-3 mb-0 py-2 small">
                             <i class="fas fa-circle-xmark me-1"></i>生成失败：{{ client.buildMessage }}
                         </div>
                         <div v-else-if="client.artifactReady" class="alert alert-success mt-3 mb-0 py-2 small">
                             <i class="fas fa-circle-check me-1"></i>
                             已生成 v{{ client.versionName }}，大小 {{ formatSize(client.apkSize) }}，首页已显示下载入口。
                         </div>
-                        <div v-else-if="client.serverUrl" class="alert alert-secondary mt-3 mb-0 py-2 small">
+                        <div v-else-if="client.buildEnabled && client.serverUrl" class="alert alert-secondary mt-3 mb-0 py-2 small">
                             等待生成。保存配置后会自动排队。
                         </div>
                     </div>
                 </div>
                 <div class="col-lg-5">
-                    <div class="card p-4 mb-3">
+                    <div v-if="client.buildEnabled" class="card p-4 mb-3">
                         <h6 class="mb-3"><i class="fas fa-list-check text-danger me-1"></i>使用步骤</h6>
                         <div class="client-step"><span>1</span><div>先到「采集站管理」添加至少一个可用的 Maccms JSON 接口。</div></div>
                         <div class="client-step"><span>2</span><div>填写应用名称，上传正方形 PNG 图标。</div></div>
@@ -892,7 +895,7 @@ createApp({
             client: {
                 appName: '宝拓影视', serverUrl: '', versionName: '1.0.0', versionCode: 1,
                 iconVersion: 0, iconUrl: '', buildStatus: 'idle', buildMessage: '',
-                buildRunning: false, buildQueued: false, artifactReady: false,
+                buildEnabled: null, buildRunning: false, buildQueued: false, artifactReady: false,
                 apkSize: 0, downloadUrl: ''
             },
             clientSaving: false, clientMessage: null, clientTimer: null,
