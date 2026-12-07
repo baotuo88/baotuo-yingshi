@@ -59,6 +59,15 @@ test('PWA assets stay reachable inside WeChat and the shell contains new player 
         const response = await fetch(base + '/', { headers: { 'user-agent': BROWSER_UA } });
         assert.equal(response.status, 200);
         const html = await response.text();
+        const dependencies = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+        for (const url of dependencies) {
+            assert.ok(url.startsWith('/'), 'homepage render dependency must be same-origin: ' + url);
+            assert.equal((await fetch(base + url)).status, 200, url);
+        }
+        const iconCss = fs.readFileSync(path.join(PUBLIC_DIR, 'vendor/fontawesome/css/all.min.css'), 'utf8');
+        for (const [, url] of iconCss.matchAll(/url\(([^)]+)\)/g)) {
+            assert.ok(fs.existsSync(path.resolve(PUBLIC_DIR, 'vendor/fontawesome/css', url)), url);
+        }
         assert.ok(html.includes('manifest.webmanifest'));
         assert.ok(html.includes('/pwa.js'));
         assert.ok(html.includes('pwa-install'));

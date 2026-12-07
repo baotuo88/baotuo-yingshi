@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'baotuo-video-shell-v5';
+const CACHE_NAME = 'baotuo-video-shell-v6';
 const CORE_ASSETS = [
     '/',
     '/style.css',
@@ -11,7 +11,12 @@ const CORE_ASSETS = [
     '/pwa.js',
     '/brand-storage.js',
     '/library-sync.js',
-    '/episode-match.js'
+    '/episode-match.js',
+    '/vendor/vue/vue.global.prod.js',
+    '/vendor/bootstrap/bootstrap.bundle.min.js',
+    '/vendor/bootstrap/bootstrap.min.css',
+    '/vendor/animate/animate.min.css',
+    '/vendor/fontawesome/css/all.min.css'
 ];
 
 self.addEventListener('install', event => {
