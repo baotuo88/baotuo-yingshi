@@ -47,15 +47,40 @@
                 <span>宝拓影视 <small>MAX</small></span>
             </a>
             <div class="nav-actions">
+                <button v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" ref="syncTrigger" type="button" class="nav-sync-button" @click="openSyncDialog" aria-haspopup="dialog" aria-controls="device-sync-dialog"><i class="fas fa-arrows-rotate" aria-hidden="true"></i><span>设备同步</span><span v-if="syncInfo.pending || syncInfo.unlinking" class="sync-dot" aria-label="有待处理的同步"></span></button>
                 <a v-if="liveEnabled" href="/live" class="nav-live-link" aria-label="电视直播"><i class="fas fa-tv"></i> 直播</a>
                 <button id="pwa-install" class="pwa-install-btn" type="button" hidden><i class="fas fa-download"></i> 安装</button>
-                <a href="/admin.html" target="_blank" class="nav-admin-link" style="color:#888; text-decoration:none; font-size:12px;">Admin</a>
+                <a href="/admin.html" target="_blank" rel="noopener" class="nav-admin-link" aria-label="管理后台（新窗口）"><i class="fas fa-gear" aria-hidden="true"></i><span>管理</span></a>
             </div>
         </nav>
 
+        <dialog id="device-sync-dialog" ref="syncDialog" class="sync-dialog" aria-labelledby="sync-title" aria-describedby="sync-description" @close="onSyncDialogClose" @click="dismissSyncBackdrop">
+            <div class="sync-dialog-content">
+                <header class="sync-dialog-header"><div><span class="home-eyebrow">在另一台设备接着看</span><h2 id="sync-title">设备同步</h2></div><button type="button" class="dialog-close" @click="closeSyncDialog" aria-label="关闭设备同步" autofocus><i class="fas fa-xmark" aria-hidden="true"></i></button></header>
+                <p id="sync-description" class="sync-description">将观看进度和收藏分享给自己的手机或电脑。仅支持同一个站点，未配对时记录只保存在本机。</p>
+                <div class="sync-status" role="status" aria-live="polite">
+                    <strong>{{ !syncOnline ? '当前离线' : syncInfo.unlinking ? '等待解除配对' : !syncAllowed ? '同步暂不可用' : syncInfo.busy ? '正在同步' : syncInfo.pending ? '有记录等待同步' : syncInfo.linked ? '已连接同步组' : '仅保存在本机' }}</strong>
+                    <span v-if="syncInfo.pending">{{ syncInfo.pending }} 项记录等待上传</span>
+                    <span v-if="!syncOnline">本机记录仍会保留，联网后重试。</span>
+                    <span v-else>{{ syncInfo.message }}</span>
+                </div>
+                <template v-if="!syncInfo.linked && !syncInfo.unlinking && syncAllowed">
+                    <label class="sync-consent"><input type="checkbox" v-model="syncConsent"><span>我同意将影片名称、来源、集数、进度和收藏上传到本站，并与配对设备共享。</span></label>
+                    <section class="sync-option"><h3>在这台设备开始</h3><p>创建同步组，再生成一次性配对码。</p><button type="button" class="sync-primary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction" @click="syncCommand('create')">创建同步组</button></section>
+                    <section class="sync-option"><h3>连接已有设备</h3><label for="sync-pair-code">输入另一台设备的 8 位配对码</label><div class="sync-join"><input id="sync-pair-code" v-model.trim="syncJoinCode" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00000000" @keyup.enter="/^\d{8}$/.test(syncJoinCode) && syncConsent && syncOnline && !syncAction && syncCommand('join')"><button type="button" class="sync-secondary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction || !/^\d{8}$/.test(syncJoinCode)" @click="syncCommand('join')">加入</button></div></section>
+                </template>
+                <template v-if="syncInfo.linked">
+                    <div class="sync-actions"><button type="button" class="sync-primary" :disabled="!syncOnline || !syncAllowed || syncAction" @click="syncCommand('code')">生成配对码</button><button type="button" class="sync-secondary" :disabled="!syncOnline || !syncAllowed || syncInfo.busy || syncAction" @click="syncCommand('refresh')">立即同步</button></div>
+                    <div v-if="syncDisplayCode" class="sync-code"><span>在另一台设备输入</span><strong>{{ syncDisplayCode }}</strong><small>{{ syncExpiry }} 前有效 · 仅使用一次</small></div>
+                    <p class="sync-revoke-note">解除整组配对后，所有设备停止同步，但各自的本机记录会保留。</p><button type="button" class="sync-revoke" @click="syncCommand('unlink')">解除整组配对</button>
+                </template>
+                <button v-if="syncInfo.unlinking" type="button" class="sync-secondary" :disabled="!syncOnline || syncAction" @click="syncCommand('unlink')">重试解除配对</button>
+            </div>
+        </dialog>
+
         <!-- 1. Hero Carousel -->
         <div id="heroCarousel" ref="heroCarousel" class="carousel slide carousel-fade" data-bs-ride="carousel"
-            data-bs-interval="6000" v-if="!searched">
+            data-bs-interval="6000" v-if="!searched && heroList.length">
             <div class="carousel-inner" v-if="heroList.length > 0">
                 <div class="carousel-item" v-for="(item, index) in heroList" :key="index"
                     :class="{ active: index === 0 }">
@@ -97,14 +122,25 @@
             </div>
         </div>
 
+        <section v-if="!searched && !heroList.length" class="home-welcome" aria-labelledby="welcome-heading" :aria-busy="heroLoading">
+            <span class="home-eyebrow">你的私人观影空间</span>
+            <h1 id="welcome-heading">今晚，想看点什么？</h1>
+            <p v-if="heroLoading" role="status">正在加载推荐，你可以先搜索想看的影片。</p>
+            <p v-else-if="tmdbConfigured === false">从一个片名开始，搜索已添加的影视来源。</p>
+            <p v-else-if="heroError">推荐暂时无法加载。搜索和继续观看仍然可用。</p>
+            <p v-else>暂时没有推荐，试试搜索一部喜欢的电影或剧集。</p>
+            <button v-if="heroError && tmdbConfigured !== false && !heroLoading" type="button" class="welcome-retry" @click="fetchHero">重新加载推荐 <i class="fas fa-arrow-rotate-right" aria-hidden="true"></i></button>
+        </section>
+
         <!-- 2. Search -->
-        <div class="search-section" :class="{ 'search-active': searched }">
+        <form class="search-section" :class="{ 'search-active': searched, 'search-without-hero': !searched && !heroList.length }" role="search" @submit.prevent="doSearch()">
+            <label for="movie-search" class="visually-hidden">搜索影片、剧集或演员</label>
             <div class="search-box-wrapper">
-                <i class="fas fa-search search-icon" @click="doSearch"></i>
-                <input type="text" v-model="keyword" @keyup.enter="doSearch" class="search-input"
-                    placeholder="输入片名、剧集、演员...">
+                <i class="fas fa-search search-icon" aria-hidden="true"></i>
+                <input id="movie-search" ref="searchInput" type="search" v-model="keyword" class="search-input" placeholder="搜索片名、剧集、演员…" autocomplete="off" enterkeyhint="search">
+                <button class="search-submit" type="submit" :disabled="loading || !keyword.trim()">{{ loading ? '搜索中' : '搜索' }}<i v-if="!loading" class="fas fa-arrow-right" aria-hidden="true"></i></button>
             </div>
-        </div>
+        </form>
 
         <div v-if="androidApp && androidApp.available && !searched" class="android-download-wrap">
             <div class="android-download-card">
@@ -120,25 +156,6 @@
         </div>
 
         <div v-if="!searched">
-            <details v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" class="section-container text-light">
-                <summary>跨设备续播 · {{ syncInfo.unlinking ? '待解除' : syncInfo.linked ? '已开启' : '仅保存在本机' }}</summary>
-                <p class="mt-2 small">仅在同一站点的浏览器之间同步。开启后，影片名称、来源、集数、播放进度和收藏将上传至本站；未配对时只保存在本机。</p>
-                <p v-if="!syncAllowed">站点已关闭同步。</p>
-                <template v-if="!syncInfo.linked && !syncInfo.unlinking && syncAllowed">
-                    <label class="d-block mb-2"><input type="checkbox" v-model="syncConsent"> 我同意将本机观看记录和收藏上传到本站，并与配对设备共享。</label>
-                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncConsent || syncInfo.busy || syncAction" @click="syncCommand('create')">创建同步组</button>
-                    <div class="mt-2"><label>其他设备的配对码 <input v-model.trim="syncJoinCode" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="8 位数字" size="10"></label>
-                        <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncConsent || syncInfo.busy || syncAction || !/^\d{8}$/.test(syncJoinCode)" @click="syncCommand('join')">加入同步组</button></div>
-                </template>
-                <template v-if="syncInfo.linked">
-                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncAllowed || syncAction" @click="syncCommand('code')">生成一次性配对码</button>
-                    <button type="button" class="btn btn-sm btn-outline-light" :disabled="!syncAllowed || syncInfo.busy || syncAction" @click="syncCommand('refresh')">立即同步</button>
-                    <button type="button" class="btn btn-sm btn-outline-warning" @click="syncCommand('unlink')">解除整组配对</button>
-                    <p class="mt-2" v-if="syncDisplayCode">配对码：<strong>{{ syncDisplayCode }}</strong>（{{ syncExpiry }} 前有效，仅分享给自己的设备）</p>
-                </template>
-                <button v-if="syncInfo.unlinking" type="button" class="btn btn-sm btn-outline-light" @click="syncCommand('unlink')">重试解除配对</button>
-                <p role="status" aria-live="polite" class="mt-2 small">{{ syncInfo.message }} <span v-if="syncInfo.pending">（待同步 {{ syncInfo.pending }} 项）</span></p>
-            </details>
             <!-- 继续观看 -->
             <div class="section-container animate__animated animate__fadeInUp" v-if="continueWatching.length > 0">
                 <div class="section-header">
@@ -525,11 +542,11 @@
 
                 <!-- 3. 底部：控制面板 -->
                 <div class="controls-area">
-                    <section class="mb-4" aria-label="手动同集换源">
-                        <button type="button" class="btn btn-outline-light btn-sm" :disabled="!currentEpisode || loadingDetail || !!fallbackTrial" @click="listFallbacks">查找同集其他线路</button>
+                    <section class="fallback-panel" aria-label="手动同集换源">
+                        <div class="fallback-heading"><div><h3>同集换源</h3><p>换条线路，接着当前进度看</p></div><button type="button" class="btn btn-outline-light btn-sm" :disabled="!currentEpisode || loadingDetail || !!fallbackTrial" @click="listFallbacks">查找线路</button></div>
                         <p v-if="fallbackNote" class="small mt-2" role="status">{{ fallbackNote }}</p>
                         <button v-if="fallbackTrial" type="button" class="btn btn-sm btn-outline-warning" @click="failFallback('已取消试播，原线路与续播位置保留。')">取消试播</button>
-                        <div v-for="row in fallbackRows" :key="JSON.stringify([row.source.site_key,row.source.vod_id])" class="mt-2">
+                        <div v-for="row in fallbackRows" :key="JSON.stringify([row.source.site_key,row.source.vod_id])" class="fallback-row">
                             <button type="button" class="btn btn-sm btn-outline-light" :disabled="row.index < 0 || !!fallbackTrial" @click="chooseFallback(row)">{{ row.source.site_name || row.source.site_key }} · {{ row.index < 0 ? '不可选' : row.episodes[row.index].name }}</button>
                             <small class="ms-2">{{ row.reason }}</small>
                         </div>
@@ -1001,7 +1018,7 @@
                     nowPlayingList: [], topRatedList: [], airingTodayList: [],
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
-                    imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0,
+                    imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0, heroLoading: true, heroError: false, tmdbConfigured: null,
                     hotList: [],
                     activeTab: 'video', cloudEnabled: false, liveEnabled: false, cloudLoading: false,
                     cloudResults: [], cloudMessage: '', cloudError: '', cloudTypes: {}, cloudFilter: 'all',
@@ -1017,7 +1034,7 @@
                     calendarDate: localDateIso(), calendarDateLabel: '', calendarReturnRoute: '/',
                     calendarMovies: [], calendarTv: [], calendarRequestSeq: 0,
                     androidApp: null,
-                    syncAllowed: false, syncConsent: false, syncAction: false, syncJoinCode: '', syncDisplayCode: '', syncExpiry: '',
+                    syncOnline: navigator.onLine !== false, syncAllowed: false, syncConsent: false, syncAction: false, syncJoinCode: '', syncDisplayCode: '', syncExpiry: '',
                     syncInfo: { linked: false, unlinking: false, busy: false, pending: 0, message: '' },
                     watchHistory: [], favorites: [], currentEpisode: null, currentEpisodeIndex: -1,
                     currentProgress: 0, currentDuration: 0, playerNotice: '',
@@ -1038,13 +1055,16 @@
                 window.addEventListener('message', this.playerMessageHandler);
                 document.addEventListener('slid.bs.carousel', this.handleHeroSlide);
                 window.addEventListener('keydown', (e) => {
-                    if (e.key !== 'Escape') return;
+                    if (e.key !== 'Escape' || this.$refs.syncDialog?.open) return;
                     if (this.skipEditorOpen) this.skipEditorOpen = false;
                     else if (this.personOpen) this.closePerson();
                     else if (this.calendarOpen) this.closeCalendar();
                     else if (this.tmdbOpen) this.closeTmdb();
                     else if (this.showDetail) this.closeDetail();
                 });
+                this.syncNetworkHandler = () => { this.syncOnline = navigator.onLine !== false; };
+                window.addEventListener('online', this.syncNetworkHandler);
+                window.addEventListener('offline', this.syncNetworkHandler);
                 this.loadPlayerPrefs();
                 this.fetchHero();
                 this.fetchAllLists();
@@ -1062,6 +1082,9 @@
             beforeUnmount() {
                 this.resetFallback(); ++this.detailSeq;
                 if (this.cleanupSync) this.cleanupSync();
+                window.removeEventListener('online', this.syncNetworkHandler);
+                window.removeEventListener('offline', this.syncNetworkHandler);
+                if (this.$refs.syncDialog?.open) this.$refs.syncDialog.close();
                 document.removeEventListener('slid.bs.carousel', this.handleHeroSlide);
                 if (this.playerMessageHandler) window.removeEventListener('message', this.playerMessageHandler);
                 if (this.noticeTimer) clearTimeout(this.noticeTimer);
@@ -1558,8 +1581,11 @@
                 },
 
                 fetchHero() {
-                    fetch(`${TMDB_BASE_URL}/trending/all/week?language=zh-CN`)
-                        .then(res => res.json())
+                    this.heroLoading = true; this.heroError = false;
+                    const request = new AbortController();
+                    const timeout = setTimeout(() => request.abort(), 12000);
+                    return fetch(`${TMDB_BASE_URL}/trending/all/week?language=zh-CN`, { signal: request.signal })
+                        .then(res => { if (!res.ok) throw new Error('recommendations unavailable'); return res.json(); })
                         .then(data => {
                             if (data.results) {
                                 const date = item => item.release_date || item.first_air_date || '';
@@ -1583,7 +1609,8 @@
                                 this.$nextTick(() => this.startHeroCarousel());
                             }
                         })
-                        .catch(() => { });
+                        .catch(() => { this.heroError = true; })
+                        .finally(() => { clearTimeout(timeout); this.heroLoading = false; });
                 },
 
                 async loadHeroLogos() {
@@ -1773,6 +1800,7 @@
                     try {
                         const res = await fetch('/api/config');
                         const data = await res.json();
+                        this.tmdbConfigured = data.tmdbConfigured === false ? false : null;
                         this.cloudEnabled = Boolean(data.cloudEnabled);
                         this.liveEnabled = Boolean(data.liveEnabled);
                         this.syncAllowed = data.librarySyncEnabled === true;
@@ -1873,6 +1901,23 @@
                     };
                     this.watchHistory = read('baotuo_video_watch_history_v1');
                     this.favorites = read('baotuo_video_favorites_v1');
+                },
+                openSyncDialog() {
+                    this.syncReturnFocus = document.activeElement;
+                    const dialog = this.$refs.syncDialog;
+                    if (dialog && !dialog.open) dialog.showModal();
+                },
+                closeSyncDialog() { this.$refs.syncDialog?.close(); },
+                onSyncDialogClose() {
+                    const target = this.syncReturnFocus;
+                    if (target?.isConnected) target.focus({ preventScroll: true });
+                    else this.$refs.searchInput?.focus({ preventScroll: true });
+                    this.syncReturnFocus = null;
+                },
+                dismissSyncBackdrop(event) {
+                    if (event.target !== this.$refs.syncDialog) return;
+                    const bounds = event.target.getBoundingClientRect();
+                    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) this.closeSyncDialog();
                 },
                 initLibrarySync() {
                     if (!window.BaotuoLibrarySync) { this.syncAllowed = false; return; }
