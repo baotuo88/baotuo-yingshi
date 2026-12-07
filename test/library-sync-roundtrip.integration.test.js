@@ -11,12 +11,17 @@ const vm = require('node:vm');
 
 // Exercise the homepage's own selection logic, including two results from the same site.
 // Capture Vue's options without mounting a DOM or downloading its CDN runtime.
-function resumeSelection(entry) {
+function pageMethods() {
     const page = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
     const script = page.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
     let methods;
     vm.runInNewContext(script, { Vue: { reactive: v => v, createApp: opts => { methods = opts.methods; return { mount() {} }; } },
-        window: {}, fetch: async () => ({ json: async () => ({ ok: false }) }) });
+        window: { location: { pathname: '/', search: '' }, history: { replaceState() {} } }, clearTimeout,
+        fetch: async () => ({ json: async () => ({ ok: false }) }) });
+    return methods;
+}
+function resumeSelection(entry) {
+    const methods = pageMethods();
     let selected;
     methods.resumeWatch.call({ openDetail: (group, update, resume) => methods.openDetail.call({
         switchSource: (source, opts) => { selected = [source.site_key, String(source.vod_id), opts.resume.episodeIndex, opts.resume.progress]; }
@@ -90,9 +95,22 @@ test('paired browsers resume the saved episode, merge offline changes, and revok
     await pc.sync.refresh();
     assert.equal(pc.library.history[0].progress, 810);
     assert.deepEqual(phone.library.favorites, []);
+    // A confirmed source switch writes the new entry and tombstones the old key.
+    // On the other browser the same episode can occupy a different index on B.
+    const sourceB = { site_key: 'backup', vod_id: '99', vod_name: film.name };
+    const episodes = Array.from({length: 6}, (_, i) => ({name: i === 5 ? '第3集' : '其他集', url: 'https://example.test/' + i}));
+    const ctx = Object.assign({}, pageMethods(), { currentGroup: { name: film.name, sources: [...film.sources, sourceB] },
+        fallbackTrial: { row: { source: sourceB, episodes, index: 5 }, oldKey: film.key, id: 'trial-b', position: 810 },
+        activeFrame: 0, $refs: { playerFrame: {} }, watchHistory: pc.library.history.slice(), favorites: [],
+        librarySync: pc.sync, saveLibrary() {}, loadSkipMark() {}, watchRoute: () => '/watch' });
+    ctx.commitFallback(812, 1400);
+    await pc.sync.refresh();
+    await phone.sync.refresh();
+    assert.deepEqual(phone.library.history.map(row => row.key), ['backup:99']);
+    assert.deepEqual(resumeSelection(phone.library.history[0]), ['backup', '99', 5, 812]);
     await phone.sync.unlink();
     await pc.sync.refresh();
     assert.equal(pc.status.linked, false);
     assert.equal(phone.status.linked, false);
-    assert.equal(pc.library.history[0].progress, 810);
+    assert.equal(pc.library.history[0].progress, 812);
 });

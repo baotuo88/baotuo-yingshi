@@ -51,7 +51,7 @@ test('PWA assets stay reachable inside WeChat and the shell contains new player 
     const base = 'http://127.0.0.1:' + port;
 
     try {
-        for (const asset of ['/manifest.webmanifest', '/pwa.js', '/sw.js']) {
+        for (const asset of ['/manifest.webmanifest', '/pwa.js', '/sw.js', '/episode-match.js']) {
             const response = await fetch(base + asset, { headers: { 'user-agent': WECHAT_UA } });
             assert.equal(response.status, 200, asset);
         }

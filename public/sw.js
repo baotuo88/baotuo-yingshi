@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'baotuo-video-shell-v4';
+const CACHE_NAME = 'baotuo-video-shell-v5';
 const CORE_ASSETS = [
     '/',
     '/style.css',
@@ -10,7 +10,8 @@ const CORE_ASSETS = [
     '/assets/favicon.png',
     '/pwa.js',
     '/brand-storage.js',
-    '/library-sync.js'
+    '/library-sync.js',
+    '/episode-match.js'
 ];
 
 self.addEventListener('install', event => {
@@ -47,6 +48,7 @@ function isShellAsset(url) {
         || url.pathname === '/pwa.js'
         || url.pathname === '/brand-storage.js'
         || url.pathname === '/library-sync.js'
+        || url.pathname === '/episode-match.js'
         || url.pathname.startsWith('/assets/')
         || url.pathname.startsWith('/vendor/');
 }

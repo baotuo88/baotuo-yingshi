@@ -9,6 +9,7 @@
     <script src="/wechat-guard.js"></script>
     <script src="/brand-storage.js"></script>
     <script src="/library-sync.js"></script>
+    <script src="/episode-match.js"></script>
     
     <!-- 网站描述和关键词 -->
     <title>宝拓影视 - 私人影视聚合平台 | 打造你的专属Netflix</title>
@@ -516,7 +517,10 @@
 
                 <!-- 2. 中部：超大播放器 -->
                 <div class="player-box">
-                    <iframe ref="playerFrame" class="stream-player" title="宝拓影视 播放器"
+                    <!-- Keep the original player intact while the other frame proves playback + seek. -->
+                    <iframe ref="playerFrame" v-show="(fallbackTrial ? 1-activeFrame : activeFrame) === 0" class="stream-player" title="宝拓影视 播放器 A"
+                        allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+                    <iframe ref="alternateFrame" v-show="(fallbackTrial ? 1-activeFrame : activeFrame) === 1" class="stream-player" title="宝拓影视 播放器 B"
                         allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
                     <button v-if="skipIntroVisible" type="button" class="skip-intro-btn" @click="skipIntroNow">
                         跳过片头 {{ formatClock(Math.max(0, skipMarkEnd - currentProgress)) }}
@@ -531,12 +535,21 @@
 
                 <!-- 3. 底部：控制面板 -->
                 <div class="controls-area">
+                    <section class="mb-4" aria-label="手动同集换源">
+                        <button type="button" class="btn btn-outline-light btn-sm" :disabled="!currentEpisode || loadingDetail || !!fallbackTrial" @click="listFallbacks">查找同集其他线路</button>
+                        <p v-if="fallbackNote" class="small mt-2" role="status">{{ fallbackNote }}</p>
+                        <button v-if="fallbackTrial" type="button" class="btn btn-sm btn-outline-warning" @click="failFallback('已取消试播，原线路与续播位置保留。')">取消试播</button>
+                        <div v-for="row in fallbackRows" :key="JSON.stringify([row.source.site_key,row.source.vod_id])" class="mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-light" :disabled="row.index < 0 || !!fallbackTrial" @click="chooseFallback(row)">{{ row.source.site_name || row.source.site_key }} · {{ row.index < 0 ? '不可选' : row.episodes[row.index].name }}</button>
+                            <small class="ms-2">{{ row.reason }}</small>
+                        </div>
+                    </section>
                     <!-- 线路选择 -->
                     <div class="mb-4">
                         <div class="panel-title">切换线路（PING 延迟）</div>
                         <div class="source-list">
                             <div v-for="source in currentGroup.sources" class="source-pill"
-                                :class="{ active: currentSource?.site_key === source.site_key }"
+                                :class="{ active: currentSource?.site_key === source.site_key && String(currentSource.vod_id) === String(source.vod_id) }"
                                 @click="switchSource(source)">
                                 <span>{{ source.site_name }}</span>
                                 <span class="latency-dot" :class="getLatencyClass(source.latency)"></span>
@@ -1020,7 +1033,8 @@
                     currentProgress: 0, currentDuration: 0, playerNotice: '',
                     pendingResume: null, pendingSeek: 0,
                     suppressPlayerErrorUntil: 0, lastHistorySave: 0, noticeTimer: null,
-                    playerMessageHandler: null,
+                    playerMessageHandler: null, activeFrame: 0, playerSerial: 0, activePlayerId: '', detailSeq: 0,
+                    fallbackSeq: 0, fallbackAbort: null, fallbackRows: [], fallbackNote: '', fallbackTrial: null, fallbackTimer: null,
                     autoNextEnabled: true, nextCountdown: 0, autoNextTimer: null,
                     skipEditorOpen: false, skipMarkStart: 0, skipMarkEnd: 0,
                     skipMarkEnabled: true, skipMarks: {}, skipIntroVisible: false,
@@ -1056,6 +1070,7 @@
                 });
             },
             beforeUnmount() {
+                this.resetFallback(); ++this.detailSeq;
                 if (this.cleanupSync) this.cleanupSync();
                 document.removeEventListener('slid.bs.carousel', this.handleHeroSlide);
                 if (this.playerMessageHandler) window.removeEventListener('message', this.playerMessageHandler);
@@ -1515,7 +1530,7 @@
                     this.$nextTick(() => this.openDetail(group));
                 },
                 castVideo() {
-                    const frame = this.$refs.playerFrame;
+                    const frame = this.mediaFrame(this.fallbackTrial ? 1-this.activeFrame : this.activeFrame);
                     let videoEl = null;
                     try {
                         videoEl = frame && frame.contentDocument && frame.contentDocument.querySelector('.yzmplayer-video');
@@ -2039,7 +2054,8 @@
                     }
                 },
                 closeDetail(updateRoute = true) {
-                    this.recordHistory(this.currentProgress, this.currentDuration);
+                    ++this.detailSeq; this.resetFallback(); this.activePlayerId = '';
+                    if (this.currentEpisode) this.recordHistory(this.currentProgress, this.currentDuration);
                     this.cancelAutoNext();
                     this.showDetail = false;
                     this.playerNotice = '';
@@ -2050,6 +2066,9 @@
                 },
                 async switchSource(source, options = {}) {
                     if (!source) return;
+                    const seq = ++this.detailSeq;
+                    this.resetFallback(); this.postPlayerCommand('pause'); this.activePlayerId = '';
+                    this.currentEpisode = null; this.currentProgress = 0; this.currentDuration = 0;
                     this.currentSource = source;
                     this.loadingDetail = true;
                     this.episodeList = [];
@@ -2060,7 +2079,10 @@
                     try {
                         const res = await fetch(`/api/detail?site_key=${encodeURIComponent(source.site_key)}&id=${encodeURIComponent(source.vod_id)}`);
                         const data = await res.json();
+                        if (seq !== this.detailSeq || !this.showDetail) return;
                         if (data.list && data.list.length > 0 && data.list[0].vod_play_url) {
+                            source.vod_name = data.list[0].vod_name || source.vod_name;
+                            source.vod_year = data.list[0].vod_year || source.vod_year;
                             if (data.list[0].playback) source.playback = data.list[0].playback;
                             if (data.list[0].vod_name && this.currentGroup) this.currentGroup.name = data.list[0].vod_name;
                             if (data.list[0].vod_pic && this.currentGroup) this.currentGroup.pic = data.list[0].vod_pic;
@@ -2069,13 +2091,13 @@
                             this.notifyPlayer('这个站点没有返回可播放的剧集');
                         }
                     } catch (e) {
-                        this.notifyPlayer('线路详情加载失败');
+                        if (seq === this.detailSeq) this.notifyPlayer('线路详情加载失败');
                     }
-                    this.loadingDetail = false;
+                    if (seq === this.detailSeq) this.loadingDetail = false;
                 },
-                parseEpisodes(urlStr, resume, fromStr) {
+                readEpisodes(urlStr, fromStr) {
                     let playSource = String(urlStr || '');
-                    if (!playSource) { this.episodeList = []; return; }
+                    if (!playSource) return [];
                     let playFrom = '';
                     if (playSource.includes('$$$')) {
                         const sets = playSource.split('$$$');
@@ -2092,11 +2114,16 @@
                         let value = String(p.length > 1 ? p[1] : p[0] || '').trim();
                         if (value.startsWith('//')) value = 'https:' + value;
                         return {
+                            rawName: p.length > 1 ? p[0].trim() : '',
                             name: p.length > 1 ? (p[0] || ('第 ' + (index + 1) + ' 集')) : '正片',
                             url: value,
                             from: playFrom
                         };
                     }).filter(ep => ep.url && /^https?:\/\//i.test(ep.url));
+                    return episodes;
+                },
+                parseEpisodes(urlStr, resume, fromStr) {
+                    const episodes = this.readEpisodes(urlStr, fromStr);
                     this.episodeList = episodes;
                     if (!episodes.length) {
                         this.notifyPlayer('没有找到可直接播放的地址');
@@ -2108,19 +2135,117 @@
                         progress: resume && resume.progress
                     });
                 },
-                playerPageUrl(url, startAt) {
+                mediaFrame(slot = this.activeFrame) {
+                    return slot === 1 ? this.$refs.alternateFrame : this.$refs.playerFrame;
+                },
+                resetFallback() {
+                    ++this.fallbackSeq;
+                    if (this.fallbackAbort) this.fallbackAbort.abort();
+                    this.fallbackAbort = null;
+                    if (this.fallbackTrial) this.failFallback('');
+                    this.fallbackRows = []; this.fallbackNote = '';
+                },
+                async listFallbacks() {
+                    if (!this.showDetail || !this.currentEpisode || this.fallbackTrial) return;
+                    this.resetFallback();
+                    const seq = this.fallbackSeq, active = this.currentSource;
+                    const identity = { title: active.vod_name, year: active.vod_year, episodeName: this.currentEpisode.rawName };
+                    const seen = new Set([JSON.stringify([active.site_key,String(active.vod_id)])]);
+                    const rows = [];
+                    for (const source of this.currentGroup.sources) {
+                        const key = JSON.stringify([source.site_key,String(source.vod_id)]);
+                        if (seen.has(key)) continue;
+                        seen.add(key); rows.push({ source, episodes: [], index: -1, reason: '正在核对集数…' });
+                    }
+                    this.fallbackRows = rows;
+                    if (!rows.length) { this.fallbackNote = '本片没有其他来源，无法同集换源。'; return; }
+                    this.fallbackNote = '只列出本片已有来源；不会自动切换。';
+                    const controller = new AbortController(); this.fallbackAbort = controller;
+                    let cursor = 0;
+                    const run = async () => {
+                        while (seq === this.fallbackSeq && cursor < rows.length) {
+                            const at = cursor++, row = this.fallbackRows[at], src = row.source;
+                            const request = new AbortController(), abort = () => request.abort();
+                            controller.signal.addEventListener('abort', abort, {once:true});
+                            const timer = setTimeout(abort, 10000);
+                            try {
+                                const res = await fetch(`/api/detail?site_key=${encodeURIComponent(src.site_key)}&id=${encodeURIComponent(src.vod_id)}`, {signal:request.signal});
+                                if (!res.ok) throw Error('线路详情请求失败');
+                                const item = (await res.json()).list?.[0];
+                                if (seq !== this.fallbackSeq) return;
+                                if (!item) throw Error('没有返回影片详情');
+                                row.episodes = this.readEpisodes(item.vod_play_url, item.vod_play_from);
+                                if (!row.episodes.length) throw Error('没有可直接播放的集');
+                                const match = window.BaotuoEpisodeMatch.matchEpisode(identity, {title:item.vod_name || src.vod_name,year:item.vod_year || src.vod_year,episodes:row.episodes});
+                                row.index = match.index; row.reason = match.reason; row.detail = item;
+                            } catch (e) {
+                                if (seq === this.fallbackSeq) row.reason = request.signal.aborted ? '线路详情请求超时' : e.message || '线路详情不可用';
+                            } finally { clearTimeout(timer); controller.signal.removeEventListener('abort',abort); }
+                        }
+                    };
+                    await Promise.all(Array.from({length: Math.min(3,rows.length)}, run));
+                    if (seq === this.fallbackSeq) {
+                        this.fallbackAbort = null;
+                        if (!rows.some(row => row.index >= 0)) this.fallbackNote = '没有明确的同集候选，请查看各线路原因或手动选集。';
+                    }
+                },
+                chooseFallback(row) {
+                    if (!this.showDetail || !this.fallbackRows.includes(row) || this.fallbackTrial || row.index < 0) return;
+                    const frame = this.mediaFrame(1-this.activeFrame), episode = row.episodes[row.index];
+                    if (!frame || !episode) return;
+                    this.cancelAutoNext(); this.postPlayerCommand('pause');
+                    // Save A's latest known position. No candidate state is visible to history/sync until commit.
+                    this.recordHistory(this.currentProgress, this.currentDuration);
+                    const id = String(++this.playerSerial), position = this.currentProgress;
+                    this.fallbackTrial = { row, id, position, oldKey:this.libraryKey(this.currentSource) };
+                    this.fallbackNote = '正在试播；如浏览器阻止自动播放，请点击播放器。只有播放并定位成功才会更新续播。';
+                    frame.src = this.playerPageUrl(episode.url, position, id, row.source, episode, true);
+                    this.fallbackTimer = setTimeout(() => {
+                        if (this.fallbackTrial?.id === id) this.failFallback('未能确认播放或定位（可能不支持定位），原续播记录保留。');
+                    }, 30000);
+                },
+                failFallback(note) {
+                    if (!this.fallbackTrial) return;
+                    clearTimeout(this.fallbackTimer); this.fallbackTimer = null;
+                    const frame = this.mediaFrame(1-this.activeFrame);
+                    if (frame) frame.src = 'about:blank';
+                    this.fallbackTrial = null; this.fallbackNote = note;
+                },
+                commitFallback(position, duration) {
+                    const trial = this.fallbackTrial;
+                    const pos = Number(position), total = Number(duration);
+                    if (!trial || !Number.isFinite(pos) || pos <= 0 || Math.abs(pos-trial.position)>5) return;
+                    const {row,oldKey,id} = trial, prev = this.mediaFrame();
+                    this.fallbackTrial = null; clearTimeout(this.fallbackTimer); this.fallbackTimer = null;
+                    this.activeFrame = 1-this.activeFrame; this.activePlayerId = id;
+                    if (prev) prev.src = 'about:blank';
+                    this.currentSource = row.source;
+                    if (row.detail?.vod_name) row.source.vod_name = row.detail.vod_name;
+                    if (row.detail?.vod_year) row.source.vod_year = row.detail.vod_year;
+                    this.episodeList = row.episodes; this.currentEpisodeIndex = row.index; this.currentEpisode = row.episodes[row.index];
+                    this.currentUrl = this.currentEpisode.url; this.currentProgress = pos; this.currentDuration = Number.isFinite(total) ? total : 0;
+                    this.loadSkipMark(); this.lastHistorySave = Date.now();
+                    this.recordHistory(pos, this.currentDuration);
+                    const newKey = this.libraryKey(this.currentSource);
+                    if (oldKey !== newKey && this.watchHistory.some(x => x.key === newKey) && this.watchHistory.some(x => x.key === oldKey)) this.removeHistory(oldKey);
+                    this.resetFallback(); this.fallbackNote = '已切换到同集并更新续播。';
+                    setAppRoute(this.watchRoute(this.currentGroup, this.currentSource, row.index, pos),true);
+                },
+                playerPageUrl(url, startAt, id, source = this.currentSource, episode = this.currentEpisode, trial = false) {
                     const params = new URLSearchParams({
                         url,
                         name: (this.currentGroup && this.currentGroup.name) || '影片',
                         pic: (this.currentGroup && this.currentGroup.pic) || ''
                     });
-                    if (Number(startAt) > 2) params.set('t', String(Math.floor(Number(startAt))));
-                    if (this.currentSource && this.currentSource.playback) params.set('playback', this.currentSource.playback);
-                    if (this.currentEpisode && this.currentEpisode.from) params.set('from', this.currentEpisode.from);
+                    params.set('pid', id);
+                    if (trial) params.set('trial', '1');
+                    if (Number(startAt) > (trial ? 0 : 2)) params.set('t', String(Number(startAt)));
+                    if (source?.playback) params.set('playback', source.playback);
+                    if (episode?.from) params.set('from', episode.from);
                     return '/player/?' + params.toString();
                 },
                 postPlayerCommand(command, time) {
-                    const frame = this.$refs.playerFrame;
+                    const frame = this.mediaFrame();
                     if (!frame || !frame.contentWindow) return;
                     frame.contentWindow.postMessage({ type: 'command', command, time }, window.location.origin);
                 },
@@ -2254,10 +2379,17 @@
                     return hours > 0 ? hours + ':' + pad(minutes) + ':' + pad(secs) : pad(minutes) + ':' + pad(secs);
                 },
                 onPlayerMessage(event) {
-                    const frame = this.$refs.playerFrame;
-                    if (!frame || event.source !== frame.contentWindow) return;
+                    if (!this.showDetail || event.origin !== window.location.origin) return;
                     const data = event.data || {};
                     if (data.source !== 'baotuo-video-player') return;
+                    const trial = this.fallbackTrial;
+                    if (trial) {
+                        if (event.source !== this.mediaFrame(1-this.activeFrame)?.contentWindow || data.pid !== trial.id) return;
+                        if (data.type === 'fallback-started') this.commitFallback(data.currentTime, data.duration);
+                        else if (data.type === 'error' || data.type === 'ended') this.failFallback((data.message || '试播结束，未能确认进度') + '；原续播保留。');
+                        return;
+                    }
+                    if (!this.activePlayerId || data.pid !== this.activePlayerId || event.source !== this.mediaFrame()?.contentWindow) return;
                     if (data.type === 'progress') {
                         this.onPlayerProgress(data.currentTime, data.duration);
                     } else if (data.type === 'ended') {
@@ -2268,6 +2400,7 @@
                 },
                 play(url, episode, index, options = {}) {
                     if (!url) return;
+                    this.resetFallback(); this.activePlayerId = String(++this.playerSerial);
                     this.cancelAutoNext();
                     this.skipEditorOpen = false;
                     this.currentUrl = url;
@@ -2278,10 +2411,9 @@
                     this.pendingSeek = startAt;
                     this.currentProgress = startAt;
                     this.currentDuration = 0;
-                    const frame = this.$refs.playerFrame;
+                    const frame = this.mediaFrame();
                     if (!frame) return;
-                    this.suppressPlayerErrorUntil = Date.now() + 1800;
-                    frame.src = this.playerPageUrl(url, startAt);
+                    frame.src = this.playerPageUrl(url, startAt, this.activePlayerId);
                     if (this.showDetail && this.currentGroup && this.currentSource) {
                         setAppRoute(this.watchRoute(this.currentGroup, this.currentSource, this.currentEpisodeIndex, startAt), true);
                     }
@@ -2317,8 +2449,8 @@
                 },
                 handlePlaybackError(message) {
                     if (!this.currentGroup || !this.currentSource) return;
-                    if (Date.now() < this.suppressPlayerErrorUntil) return;
-                    this.notifyPlayer(message || '当前线路播放失败，请手动选择其他线路');
+                    this.fallbackNote = '当前播放失败。点击「查找同集其他线路」核对候选，不会自动跳集。';
+                    this.notifyPlayer(message || this.fallbackNote);
                 },
                 
                 // 热榜左右滚动功能

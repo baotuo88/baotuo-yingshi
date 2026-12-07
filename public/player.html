@@ -79,6 +79,8 @@
             const title = String(params.get('name') || '宝拓影视').trim();
             const poster = String(params.get('pic') || '').trim();
             const startAt = Math.max(0, Number(params.get('t')) || 0);
+            const pid = params.get('pid');
+            const trial = params.get('trial') === '1';
             const errorBox = document.getElementById('player-error');
             let player = null;
             let lastErrorAt = 0;
@@ -88,7 +90,7 @@
 
             function post(message) {
                 if (window.parent === window) return;
-                window.parent.postMessage(Object.assign({ source: 'baotuo-video-player' }, message), window.location.origin);
+                window.parent.postMessage(Object.assign({ source: 'baotuo-video-player', pid }, message), window.location.origin);
             }
 
             function showError(message) {
@@ -143,9 +145,47 @@
                 const loading = document.querySelector('#player #loading-box');
                 if (loading) loading.remove();
 
+                if (trial) {
+                    // A seek assignment or a ready/playing event alone does not prove playback at t.
+                    // Wait for an actual seeked + advancing frames in the target window.
+                    const video = player.video;
+                    let seekIssued = false, landed = !startAt, playing = false, sample = null, confirmed = false;
+                    function trySeek() {
+                        if (!startAt || seekIssued || confirmed) return;
+                        const duration = Number(video.duration);
+                        if (Number.isFinite(duration) && duration > 0 && startAt >= duration) {
+                            confirmed = true; showError('候选线路时长不足，无法定位到原进度'); return;
+                        }
+                        const ranges = video.seekable;
+                        if (!ranges) return;
+                        for (let i = 0; i < ranges.length; i++) {
+                            if (ranges.start(i) <= startAt && startAt < ranges.end(i)) {
+                                seekIssued = true;
+                                try { video.currentTime = startAt; } catch (e) { confirmed = true; showError('候选线路不支持定位到原进度'); }
+                                return;
+                            }
+                        }
+                    }
+                    function sampleAtTarget() {
+                        trySeek();
+                        const pos = Number(video.currentTime);
+                        if (confirmed || !landed || !playing || video.paused || video.seeking || !Number.isFinite(pos)) return;
+                        if (sample !== null && pos > sample + 0.02 && Math.abs(pos - startAt) <= 5) {
+                            confirmed = true; post({ type: 'fallback-started', currentTime:pos, duration:Number(video.duration) || 0 });
+                        }
+                        sample = pos;
+                    }
+                    for (const event of ['loadedmetadata','progress','canplay']) video.addEventListener(event, trySeek);
+                    video.addEventListener('seeking', () => { sample = null; landed = false; });
+                    video.addEventListener('seeked', () => { landed = (!startAt || seekIssued) && Math.abs(video.currentTime - startAt) <= 2; sample = null; });
+                    video.addEventListener('playing', () => { playing = true; sampleAtTarget(); });
+                    video.addEventListener('pause', () => { playing = false; sample = null; });
+                    video.addEventListener('timeupdate', sampleAtTarget);
+                    trySeek();
+                }
                 player.on('loadedmetadata', () => {
                     const duration = Number(player.video.duration) || 0;
-                    if (startAt > 2 && duration > startAt + 2) player.seek(startAt);
+                    if (!trial && startAt > 2 && duration > startAt + 2) player.seek(startAt);
                     post({ type: 'ready', duration });
                 });
                 player.on('timeupdate', () => {
