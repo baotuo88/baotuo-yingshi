@@ -43,14 +43,14 @@
 
         <nav class="navbar-custom" :class="{ 'scrolled': scrollY > 50 }">
             <a class="brand" href="/" aria-label="宝拓影视 首页">
-                <img src="/assets/baotuo-video-icon.png" alt="">
-                <span>宝拓影视 <small>MAX</small></span>
+                <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="2.5" y="3.5" width="27" height="25" rx="7" stroke="currentColor" stroke-width="1.5"/><path d="m13 10 9 6-9 6V10Z" fill="currentColor"/><path d="M7 10v3m0 6v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span>宝拓影视 <small>PRIVATE CINEMA</small></span>
             </a>
             <div class="nav-actions">
-                <button v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" ref="syncTrigger" type="button" class="nav-sync-button" @click="openSyncDialog" aria-haspopup="dialog" aria-controls="device-sync-dialog"><i class="fas fa-arrows-rotate" aria-hidden="true"></i><span>设备同步</span><span v-if="syncInfo.pending || syncInfo.unlinking" class="sync-dot" aria-label="有待处理的同步"></span></button>
-                <a v-if="liveEnabled" href="/live" class="nav-live-link" aria-label="电视直播"><i class="fas fa-tv"></i> 直播</a>
-                <button id="pwa-install" class="pwa-install-btn" type="button" hidden><i class="fas fa-download"></i> 安装</button>
-                <a href="/admin.html" target="_blank" rel="noopener" class="nav-admin-link" aria-label="管理后台（新窗口）"><i class="fas fa-gear" aria-hidden="true"></i><span>管理</span></a>
+                <button v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" ref="syncTrigger" type="button" class="nav-sync-button" title="设备同步" aria-label="设备同步" @click="openSyncDialog" aria-haspopup="dialog" aria-controls="device-sync-dialog"><i class="fas fa-laptop-file" aria-hidden="true"></i><span class="nav-label">设备同步</span><span v-if="syncInfo.pending || syncInfo.unlinking" class="sync-dot" aria-label="有待处理的同步"></span></button>
+                <a v-if="liveEnabled" href="/live" class="nav-live-link" aria-label="电视直播" title="电视直播"><i class="fas fa-tv" aria-hidden="true"></i><span class="nav-label">直播</span></a>
+                <button id="pwa-install" class="pwa-install-btn" type="button" hidden aria-label="安装应用" title="安装应用"><i class="fas fa-arrow-down-to-bracket" aria-hidden="true"></i><span class="nav-label">安装</span></button>
+                <a href="/admin.html" target="_blank" rel="noopener" class="nav-admin-link" aria-label="管理后台（新窗口）" title="管理后台"><i class="fas fa-sliders" aria-hidden="true"></i><span class="nav-label">管理</span></a>
             </div>
         </nav>
 
@@ -66,8 +66,8 @@
                 </div>
                 <template v-if="!syncInfo.linked && !syncInfo.unlinking && syncAllowed">
                     <label class="sync-consent"><input type="checkbox" v-model="syncConsent"><span>我同意将影片名称、来源、集数、进度和收藏上传到本站，并与配对设备共享。</span></label>
-                    <section class="sync-option"><h3>在这台设备开始</h3><p>创建同步组，再生成一次性配对码。</p><button type="button" class="sync-primary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction" @click="syncCommand('create')">创建同步组</button></section>
-                    <section class="sync-option"><h3>连接已有设备</h3><label for="sync-pair-code">输入另一台设备的 8 位配对码</label><div class="sync-join"><input id="sync-pair-code" v-model.trim="syncJoinCode" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00000000" @keyup.enter="/^\d{8}$/.test(syncJoinCode) && syncConsent && syncOnline && !syncAction && syncCommand('join')"><button type="button" class="sync-secondary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction || !/^\d{8}$/.test(syncJoinCode)" @click="syncCommand('join')">加入</button></div></section>
+                    <section class="sync-option"><h3><i class="fas fa-circle-plus" aria-hidden="true"></i>在这台设备开始</h3><p>创建同步组，再生成一次性配对码。</p><button type="button" class="sync-primary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction" @click="syncCommand('create')">创建同步组</button></section>
+                    <section class="sync-option"><h3><i class="fas fa-link" aria-hidden="true"></i>连接已有设备</h3><label for="sync-pair-code">输入另一台设备的 8 位配对码</label><div class="sync-join"><input id="sync-pair-code" v-model.trim="syncJoinCode" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00000000" @keyup.enter="/^\d{8}$/.test(syncJoinCode) && syncConsent && syncOnline && !syncAction && syncCommand('join')"><button type="button" class="sync-secondary" :disabled="!syncConsent || !syncOnline || syncInfo.busy || syncAction || !/^\d{8}$/.test(syncJoinCode)" @click="syncCommand('join')">加入</button></div></section>
                 </template>
                 <template v-if="syncInfo.linked">
                     <div class="sync-actions"><button type="button" class="sync-primary" :disabled="!syncOnline || !syncAllowed || syncAction" @click="syncCommand('code')">生成配对码</button><button type="button" class="sync-secondary" :disabled="!syncOnline || !syncAllowed || syncInfo.busy || syncAction" @click="syncCommand('refresh')">立即同步</button></div>
@@ -92,7 +92,7 @@
                     <div class="hero-overlay">
                         <div class="hero-content">
                             <div class="hero-kicker">
-                                <span class="hero-rank">TOP {{ index + 1 }}</span>
+                                <span class="hero-rank">精选 {{ String(index + 1).padStart(2, '0') }}</span>
                                 <span>{{ item.type === 'tv' ? '本周热门剧集' : '本周热门电影' }}</span>
                             </div>
                             <img v-if="item.logo" class="hero-logo" :src="item.logo" :alt="item.title"
@@ -134,11 +134,12 @@
 
         <!-- 2. Search -->
         <form class="search-section" :class="{ 'search-active': searched, 'search-without-hero': !searched && !heroList.length }" role="search" @submit.prevent="doSearch()">
+            <div class="search-context" aria-hidden="true"><strong>发现好故事</strong><span>从一个片名开始</span></div>
             <label for="movie-search" class="visually-hidden">搜索影片、剧集或演员</label>
             <div class="search-box-wrapper">
                 <i class="fas fa-search search-icon" aria-hidden="true"></i>
-                <input id="movie-search" ref="searchInput" type="search" v-model="keyword" class="search-input" placeholder="搜索片名、剧集、演员…" autocomplete="off" enterkeyhint="search">
-                <button class="search-submit" type="submit" :disabled="loading || !keyword.trim()">{{ loading ? '搜索中' : '搜索' }}<i v-if="!loading" class="fas fa-arrow-right" aria-hidden="true"></i></button>
+                <input id="movie-search" ref="searchInput" type="search" v-model="keyword" class="search-input" placeholder="片名、剧集、演员…" autocomplete="off" enterkeyhint="search">
+                <button class="search-submit" type="submit" :disabled="loading || !keyword.trim()" :aria-label="loading ? '搜索中' : '搜索'" :title="loading ? '搜索中' : '开始搜索'"><i :class="loading ? 'fas fa-spinner fa-spin' : 'fas fa-arrow-right'" aria-hidden="true"></i><span class="visually-hidden">{{ loading ? '搜索中' : '搜索' }}</span></button>
             </div>
         </form>
 
@@ -201,7 +202,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="movieList.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-film"></i> 全球震感·电影榜</div>
+                    <div class="section-title"><i class="fas fa-film"></i> 本周热门电影</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('movie', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('movie', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -224,7 +225,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="tvList.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-tv"></i> 全球必追·剧集榜</div>
+                    <div class="section-title"><i class="fas fa-tv"></i> 值得追的剧集</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('tv', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('tv', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -247,7 +248,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="list_cn.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-dragon"></i> 华语强档·国产剧</div>
+                    <div class="section-title"><i class="fas fa-clapperboard"></i> 华语剧场</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('cn', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('cn', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -270,7 +271,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="list_krjp.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-mask"></i> 日韩潮流·剧集/动漫</div>
+                    <div class="section-title"><i class="fas fa-mask"></i> 日韩剧集与动漫</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('krjp', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('krjp', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -293,7 +294,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="list_hktw.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-location-dot"></i> 港台精选·华语电影</div>
+                    <div class="section-title"><i class="fas fa-location-dot"></i> 港台电影</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('hktw', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('hktw', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -315,7 +316,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="nowPlayingList.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-ticket"></i> 正在热映·院线新片</div>
+                    <div class="section-title"><i class="fas fa-ticket"></i> 正在热映</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('nowplaying', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('nowplaying', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -337,7 +338,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="topRatedList.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-award"></i> 高分典藏·口碑电影</div>
+                    <div class="section-title"><i class="fas fa-award"></i> 高分佳作</div>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('toprated', 'prev')"><i class="fas fa-chevron-left"></i></button>
                         <button class="nav-btn nav-next" @click="scrollHotRow('toprated', 'next')"><i class="fas fa-chevron-right"></i></button>
@@ -359,7 +360,7 @@
             <div class="section-container animate__animated animate__fadeInUp" v-if="airingTodayList.length > 0">
                 <div class="section-header">
                     <div class="section-line"></div>
-                    <div class="section-title"><i class="fas fa-calendar-day"></i> 今日播出·追剧日历</div>
+                    <div class="section-title"><i class="fas fa-calendar-day"></i> 今日更新</div>
                     <button class="section-more" @click="openCalendar"><i class="fas fa-calendar-plus"></i> 完整日历</button>
                     <div class="hot-row-nav">
                         <button class="nav-btn nav-prev" @click="scrollHotRow('airing', 'prev')"><i class="fas fa-chevron-left"></i></button>
