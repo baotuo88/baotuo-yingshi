@@ -48,7 +48,7 @@
 
         #player-error {
             position: absolute;
-            inset: 0;
+            inset: 0 0 22px;
             z-index: 20;
             display: none;
             align-items: center;
@@ -67,7 +67,8 @@
 </head>
 
 <body>
-    <div id="player"></div>
+    <div id="player" style="height:calc(100% - 22px)"></div>
+    <footer style="height:22px;line-height:22px;text-align:center;color:#8b8b91;font-size:11px;background:#000;">宝拓设计编写</footer>
     <div id="player-error"></div>
 
     <script src="/vendor/hls/hls.min.js"></script>
