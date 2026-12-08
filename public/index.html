@@ -1030,7 +1030,7 @@
                     episodeList: [], currentUrl: '', loadingDetail: false,
                     imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0, heroLoading: true, heroError: false, tmdbConfigured: null, listStatus: {}, listLabels: {},
                     hotList: [],
-                    activeTab: 'video', cloudEnabled: false, liveEnabled: false, cloudLoading: false,
+                    activeTab: 'video', cloudEnabled: false, liveEnabled: false, playProxyEnabled: null, cloudLoading: false,
                     cloudResults: [], cloudMessage: '', cloudError: '', cloudTypes: {}, cloudFilter: 'all',
                     tmdbOpen: false, tmdbLoading: false, tmdbError: '', tmdbInfo: null, tmdbType: 'movie', tmdbLogo: '',
                     tmdbCast: [], tmdbCrew: [], tmdbTrailer: null, tmdbRecommendations: [],
@@ -1827,6 +1827,7 @@
                         const data = await res.json();
                         this.tmdbConfigured = data.tmdbConfigured === false ? false : null;
                         this.cloudEnabled = Boolean(data.cloudEnabled);
+                        this.playProxyEnabled = data.playProxyEnabled;
                         this.liveEnabled = Boolean(data.liveEnabled);
                         this.syncAllowed = data.librarySyncEnabled === true;
                         if (this.librarySync) this.librarySync.setEnabled(this.syncAllowed);
@@ -2298,6 +2299,7 @@
                         pic: (this.currentGroup && this.currentGroup.pic) || ''
                     });
                     params.set('pid', id);
+                    if (this.playProxyEnabled === false) params.set('proxy', '0');
                     if (trial) params.set('trial', '1');
                     if (Number(startAt) > (trial ? 0 : 2)) params.set('t', String(Number(startAt)));
                     if (source?.playback) params.set('playback', source.playback);
@@ -2446,6 +2448,7 @@
                     if (trial) {
                         if (event.source !== this.mediaFrame(1-this.activeFrame)?.contentWindow || data.pid !== trial.id) return;
                         if (data.type === 'fallback-started') this.commitFallback(data.currentTime, data.duration);
+                        else if (data.type === 'notice') this.notifyPlayer(data.message);
                         else if (data.type === 'error' || data.type === 'ended') this.failFallback((data.message || '试播结束，未能确认进度') + '；原续播保留。');
                         return;
                     }
@@ -2456,6 +2459,8 @@
                         this.onPlayerEnded(data.duration);
                     } else if (data.type === 'error') {
                         this.handlePlaybackError(data.message);
+                    } else if (data.type === 'notice') {
+                        this.notifyPlayer(data.message);
                     }
                 },
                 play(url, episode, index, options = {}) {

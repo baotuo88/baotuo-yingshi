@@ -31,6 +31,9 @@ services:
       - PANSOU_URL=http://pansou:8888
       - HEALTH_CHECK=${HEALTH_CHECK:-1}
       - LIBRARY_SYNC_ENABLED=${LIBRARY_SYNC_ENABLED:-1}
+      # 点播中转默认关闭。只允许转发自有或已获转发授权的 HTTPS 媒体源。
+      - PLAY_PROXY_ENABLED=${PLAY_PROXY_ENABLED:-0}
+      - PLAY_PROXY_ORIGINS=${PLAY_PROXY_ORIGINS:-}
       - BACKUP_DIR=/app/data/backups
     depends_on:
       - pansou

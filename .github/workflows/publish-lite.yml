@@ -68,7 +68,7 @@ jobs:
           cookie="$RUNNER_TEMP/admin.cookies"
           curl -fsS "$base/" -o /dev/null
           curl -fsS "$base/player.html" -o /dev/null
-          curl -fsS "$base/api/config" | jq -e '.cloudEnabled == true'
+          curl -fsS "$base/api/config" | jq -e '.cloudEnabled == true and .playProxyEnabled == false'
           curl -fsS "$base/api/search?wd=smoke" | jq -e '.list | type == "array"'
           curl -fsS -c "$cookie" --json "{\"password\":\"$ADMIN_PASSWORD\"}" "$base/api/admin/login" | jq -e '.success'
           curl -fsS -b "$cookie" "$base/api/admin/client" | jq -e '.client.buildEnabled == false and .client.builderAvailable == false'

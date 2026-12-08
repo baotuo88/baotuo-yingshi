@@ -16,6 +16,7 @@ const { createAdapterRegistry } = require('./adapters');
 const tmdb = require('./tmdb');
 const probe = require('./probe');
 const live = require('./live');
+const playback = require('./playback');
 const QRCode = require('qrcode');
 
 const app = express();
@@ -26,6 +27,12 @@ const DATA_FILE = process.env.DB_PATH
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.dirname(DATA_FILE);
 const APK_BUILD_ENABLED = process.env.APK_BUILD_ENABLED !== '0';
+// VOD relaying is opt-in and requires a complete, exact HTTPS origin policy.
+const PLAY_PROXY_ORIGINS = playback.parseVodOrigins(process.env.PLAY_PROXY_ORIGINS);
+const PLAY_PROXY_ENABLED = process.env.PLAY_PROXY_ENABLED === '1' && PLAY_PROXY_ORIGINS.size > 0;
+const PLAY_PROXY_TTL = 12 * 60 * 60 * 1000;
+const PLAY_PROXY_SECRET = crypto.randomBytes(32);
+const PLAY_PLAYLIST_MAX_BYTES = 4 * 1024 * 1024;
 const APK_BUILD_DISABLED_MESSAGE = '当前部署已禁用 APK 生成。已有安装包仍可下载；如需生成或更新，请使用启用 APK 构建的标准版。';
 const CLIENT_DIR = path.join(DATA_DIR, 'android-client');
 const APP_APK_FILE = path.join(CLIENT_DIR, 'baotuo-video.apk');
@@ -828,6 +835,7 @@ app.get('/api/config', (req, res) => {
     res.json({
         cloudEnabled: Boolean(pansouBase()) && db.settings.pansouEnabled !== false,
         librarySyncEnabled,
+        playProxyEnabled: PLAY_PROXY_ENABLED,
         tmdbConfigured: Boolean(tmdbState(db.settings).value),
         liveEnabled: db.settings.liveEnabled !== false,
         liveSourceCount: liveSources.filter(source => source.enabled !== false).length,
@@ -967,6 +975,130 @@ app.get('/api/detail', async (req, res) => {
     } catch (e) {
         res.status(502).json({ error: 'Source Error' });
     }
+});
+
+// ========== 点播代理（仅用于源站禁止浏览器跨域时的兜底） ==========
+const playProxyHits = new Map();
+function allowPlayProxy(ip) {
+    const now = Date.now();
+    const key = normalizeIp(ip) || 'unknown';
+    const hit = playProxyHits.get(key);
+    if (!hit || now > hit.reset) {
+        if (!hit && playProxyHits.size >= 2048) return false;
+        playProxyHits.set(key, { count: 1, reset: now + 60 * 1000 });
+        return true;
+    }
+    if (hit.count >= 30) return false;
+    hit.count++;
+    return true;
+}
+if (PLAY_PROXY_ENABLED) setInterval(() => {
+    const now = Date.now();
+    for (const [ip, hit] of playProxyHits) if (now >= hit.reset) playProxyHits.delete(ip);
+}, 60000).unref();
+const activePlayStreams = new Map();
+let totalPlayStreams = 0;
+const inlinePlayTypes = new Set(['video/mp2t', 'video/mp4', 'video/webm', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/ogg', 'audio/webm']);
+function playProxySignature(target, exp) {
+    return crypto.createHmac('sha256', PLAY_PROXY_SECRET).update(target + '\n' + exp).digest('hex');
+}
+function signPlayProxyUrl(target) {
+    const exp = Date.now() + PLAY_PROXY_TTL;
+    return '/api/play/proxy?url=' + encodeURIComponent(target) + '&exp=' + exp + '&sig=' + playProxySignature(target, exp);
+}
+function verifyPlayProxyUrl(target, exp, sig) {
+    if (typeof target !== 'string' || typeof exp !== 'string' || !/^\d{13}$/.test(exp) || typeof sig !== 'string') return false;
+    const value = target;
+    const expires = Number(exp);
+    const supplied = sig;
+    if (!value || value.length > 4096) return false;
+    if (!Number.isFinite(expires) || expires < Date.now()) return false;
+    if (!/^[a-f0-9]{64}$/.test(supplied)) return false;
+    const expected = playProxySignature(value, expires);
+    const a = Buffer.from(supplied, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+app.get('/api/play/sign', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!PLAY_PROXY_ENABLED) return res.status(404).json({ error: '站点未启用播放代理' });
+    if (!allowPlayProxy(req.ip)) return res.status(429).json({ error: '请求过于频繁，请稍后再试' });
+    let target;
+    try {
+        target = await playback.assertPublicUrl(playback.vodTarget(req.query.url, PLAY_PROXY_ORIGINS).href);
+    } catch (error) {
+        return res.status(400).json({ error: error && error.message ? error.message : '播放地址不可用' });
+    }
+    res.json({ url: signPlayProxyUrl(target.href), expiresIn: PLAY_PROXY_TTL });
+});
+
+app.get('/api/play/proxy', async (req, res) => {
+    res.set({ 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+    const target = req.query.url;
+    if (!PLAY_PROXY_ENABLED) return res.status(404).type('text/plain').send('站点未启用播放代理');
+    if (!verifyPlayProxyUrl(target, req.query.exp, req.query.sig)) {
+        return res.status(403).type('text/plain').send('播放代理链接无效或已过期，请刷新页面重试');
+    }
+    const ip = normalizeIp(req.ip) || 'unknown';
+    const active = activePlayStreams.get(ip) || 0;
+    if (active >= 8 || totalPlayStreams >= 64) return res.status(429).type('text/plain').send('播放代理繁忙');
+    activePlayStreams.set(ip, active + 1);
+    totalPlayStreams++;
+    const controller = new AbortController();
+    const release = () => {
+        res.off('finish', release);
+        res.off('close', release);
+        controller.abort();
+        totalPlayStreams--;
+        const remaining = activePlayStreams.get(ip) - 1;
+        if (remaining) activePlayStreams.set(ip, remaining); else activePlayStreams.delete(ip);
+    };
+    res.once('finish', release);
+    res.once('close', release);
+    let opened;
+    try {
+        opened = await playback.openStream(target, { timeout: 20000, range: req.headers.range, vodOrigins: PLAY_PROXY_ORIGINS, signal: controller.signal });
+    } catch (error) {
+        return res.status(502).type('text/plain').send(error && error.message ? error.message : '源站连接失败');
+    }
+    const response = opened.response;
+    const upstream = response.data;
+    const contentType = response.headers && response.headers['content-type'];
+    const isPlaylist = playback.isPlaylistRequest(opened.finalUrl || target, contentType);
+    res.set('Cache-Control', 'no-store');
+    if (isPlaylist) {
+        if (response.status < 200 || response.status >= 300) {
+            if (upstream && upstream.destroy) upstream.destroy();
+            return res.status(response.status).type('text/plain').send('上游播放列表返回 HTTP ' + response.status);
+        }
+        try {
+            const body = await playback.collectStream(upstream, PLAY_PLAYLIST_MAX_BYTES);
+            const text = body.toString('utf8').replace(/^\uFEFF/, '');
+            const rewritten = playback.rewriteVodPlaylist(text, opened.finalUrl || target, PLAY_PROXY_ORIGINS, signPlayProxyUrl);
+            res.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+            return res.send(rewritten);
+        } catch (error) {
+            if (!res.headersSent) return res.status(502).type('text/plain').send('播放列表读取失败');
+            return res.end();
+        }
+    }
+    res.status(response.status || 200);
+    const mime = String(contentType || '').split(';')[0].trim().toLowerCase();
+    if (inlinePlayTypes.has(mime)) res.set('Content-Type', mime);
+    else res.set({ 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="media.bin"' });
+    res.set('X-Accel-Buffering', 'no');
+    for (const header of ['content-length', 'content-range', 'accept-ranges']) {
+        if (response.headers[header]) res.set(header.replace(/(^|-)([a-z])/g, (m, a, b) => a + b.toUpperCase()), response.headers[header]);
+    }
+    upstream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.destroy();
+    });
+    res.on('close', () => {
+        if (!res.writableEnded && upstream && upstream.destroy) upstream.destroy();
+    });
+    upstream.pipe(res);
 });
 
 app.get('/api/status', (req, res) => {

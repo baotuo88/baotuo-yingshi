@@ -84,7 +84,10 @@
             const trial = params.get('trial') === '1';
             const errorBox = document.getElementById('player-error');
             let player = null;
-            let lastErrorAt = 0;
+            let phase = 'direct'; // direct -> signing -> proxy; any terminal error -> failed
+            let initialSeekPending = true;
+            let resuming = false; // Reattaching can emit timeupdate at zero before Hls seeks.
+            let resetTrial = () => {};
             let lastProgressAt = 0;
 
             document.title = title + ' - 宝拓影视';
@@ -95,12 +98,41 @@
             }
 
             function showError(message) {
-                const now = Date.now();
-                if (now - lastErrorAt < 1500) return;
-                lastErrorAt = now;
+                if (phase === 'failed') return;
+                if (phase === 'proxy') message = '直连失败；代理加载也未成功：' + message;
+                phase = 'failed';
                 errorBox.textContent = message || '视频加载失败，请切换其他线路';
                 errorBox.classList.add('show');
                 post({ type: 'error', message: errorBox.textContent });
+            }
+
+            const directNetworkFailure = '直连网络请求失败，浏览器无法确定是否为跨域限制（CORS）';
+            async function retryThroughProxy(instance) {
+                phase = 'signing';
+                const resume = resetTrial() ? startAt : (Number(instance.media?.currentTime) || (initialSeekPending ? startAt : 0));
+                post({ type: 'notice', message: directNetworkFailure + '，正在申请代理地址…' });
+                try {
+                    const response = await fetch('/api/play/sign?url=' + encodeURIComponent(source), { cache: 'no-store' });
+                    const body = await response.json();
+                    if (!response.ok || typeof body?.url !== 'string' || !body.url.trim()) {
+                        throw new Error(body?.error || '服务器未提供代理地址');
+                    }
+                    if (phase !== 'signing') return;
+                    // Hls 1.7.x detaches/reattaches on loadSource and auto-starts at config.startPosition.
+                    // MANIFEST_PARSED is too early to reliably seek the HTMLMediaElement.
+                    initialSeekPending = false;
+                    resuming = resume > 0;
+                    instance.config.startPosition = resume > 0 ? resume : -1;
+                    phase = 'proxy';
+                    instance.once(NativeHls.Events.MANIFEST_PARSED, () => {
+                        // Reattaching the source cancels the original play() request in Chromium.
+                        // Autoplay restrictions are not stream errors; leave the normal play button usable.
+                        if (phase === 'proxy') instance.media?.play?.()?.catch?.(() => {});
+                    });
+                    instance.loadSource(body.url);
+                } catch (error) {
+                    showError(phase === 'signing' ? directNetworkFailure + '；未使用代理：' + error.message : '代理资源加载失败');
+                }
             }
 
             if (!/^https?:\/\//i.test(source)) {
@@ -110,24 +142,36 @@
 
             const NativeHls = window.Hls;
             if (NativeHls && !NativeHls.__baotuoVideoWrapped) {
-                function BaotuoVideoWrappedHls(config) {
-                    const instance = new NativeHls(config);
+                const D = NativeHls.ErrorDetails;
+                const loadDetails = new Set([D.MANIFEST_LOAD_ERROR, D.MANIFEST_LOAD_TIMEOUT, D.LEVEL_LOAD_ERROR,
+                    D.LEVEL_LOAD_TIMEOUT, D.FRAG_LOAD_ERROR, D.FRAG_LOAD_TIMEOUT, D.KEY_LOAD_ERROR, D.KEY_LOAD_TIMEOUT,
+                    D.AUDIO_TRACK_LOAD_ERROR, D.AUDIO_TRACK_LOAD_TIMEOUT]);
+                function handleHlsErrors(instance) {
+                    let recovered = false;
                     instance.on(NativeHls.Events.ERROR, (event, data) => {
-                        if (!data || !data.fatal) return;
-                        if (data.type === NativeHls.ErrorTypes.MEDIA_ERROR) {
+                        if (!data?.fatal || phase === 'signing' || phase === 'failed') return;
+                        const status = Number(data.response?.code) || Number(data.networkDetails?.status) || 0;
+                        if (status >= 400) return showError('源站返回 HTTP ' + status + '，请切换线路');
+                        const loadFailure = data.type === NativeHls.ErrorTypes.NETWORK_ERROR && loadDetails.has(data.details);
+                        if (loadFailure && !status && phase === 'direct') {
+                            if (params.get('proxy') === '0') return showError(directNetworkFailure + '；站点未启用代理');
+                            retryThroughProxy(instance);
+                            return;
+                        }
+                        if (data.type === NativeHls.ErrorTypes.MEDIA_ERROR && !recovered &&
+                            [D.BUFFER_APPEND_ERROR, D.BUFFER_APPENDING_ERROR, D.MEDIA_SOURCE_REQUIRES_RESET].includes(data.details)) {
+                            recovered = true;
+                            resuming = Number(instance.media?.currentTime) > 0;
+                            resetTrial();
                             try { instance.recoverMediaError(); return; } catch (e) { }
                         }
-                        showError('视频无法直连播放：源站限制了浏览器跨域（m3u8 就是 HLS），请切换其他线路');
+                        showError(loadFailure ? '网络资源加载失败，请切换线路' : '视频无法解析或播放，请切换线路');
                     });
-                    return instance;
                 }
-                Object.keys(NativeHls).forEach(key => {
-                    try { BaotuoVideoWrappedHls[key] = NativeHls[key]; } catch (e) { }
-                });
-                BaotuoVideoWrappedHls.isSupported = NativeHls.isSupported.bind(NativeHls);
-                BaotuoVideoWrappedHls.prototype = NativeHls.prototype;
-                BaotuoVideoWrappedHls.__baotuoVideoWrapped = true;
-                window.Hls = BaotuoVideoWrappedHls;
+                window.Hls = class extends NativeHls {
+                    constructor(config) { super(config); handleHlsErrors(this); }
+                };
+                window.Hls.__baotuoVideoWrapped = true;
             }
 
             try {
@@ -151,8 +195,13 @@
                     // Wait for an actual seeked + advancing frames in the target window.
                     const video = player.video;
                     let seekIssued = false, landed = !startAt, playing = false, sample = null, confirmed = false;
+                    resetTrial = () => {
+                        if (confirmed) return false;
+                        seekIssued = false; landed = !startAt; playing = false; sample = null;
+                        return true;
+                    };
                     function trySeek() {
-                        if (!startAt || seekIssued || confirmed) return;
+                        if (phase === 'signing' || phase === 'failed' || !startAt || seekIssued || confirmed) return;
                         const duration = Number(video.duration);
                         if (Number.isFinite(duration) && duration > 0 && startAt >= duration) {
                             confirmed = true; showError('候选线路时长不足，无法定位到原进度'); return;
@@ -170,7 +219,7 @@
                     function sampleAtTarget() {
                         trySeek();
                         const pos = Number(video.currentTime);
-                        if (confirmed || !landed || !playing || video.paused || video.seeking || !Number.isFinite(pos)) return;
+                        if (phase === 'signing' || phase === 'failed' || confirmed || !landed || !playing || video.paused || video.seeking || !Number.isFinite(pos)) return;
                         if (sample !== null && pos > sample + 0.02 && Math.abs(pos - startAt) <= 5) {
                             confirmed = true; post({ type: 'fallback-started', currentTime:pos, duration:Number(video.duration) || 0 });
                         }
@@ -179,17 +228,23 @@
                     for (const event of ['loadedmetadata','progress','canplay']) video.addEventListener(event, trySeek);
                     video.addEventListener('seeking', () => { sample = null; landed = false; });
                     video.addEventListener('seeked', () => { landed = (!startAt || seekIssued) && Math.abs(video.currentTime - startAt) <= 2; sample = null; });
-                    video.addEventListener('playing', () => { playing = true; sampleAtTarget(); });
+                    video.addEventListener('playing', () => {
+                        if (phase === 'signing' || phase === 'failed') return;
+                        playing = true; sampleAtTarget();
+                    });
                     video.addEventListener('pause', () => { playing = false; sample = null; });
                     video.addEventListener('timeupdate', sampleAtTarget);
                     trySeek();
                 }
                 player.on('loadedmetadata', () => {
                     const duration = Number(player.video.duration) || 0;
-                    if (!trial && startAt > 2 && duration > startAt + 2) player.seek(startAt);
+                    if (initialSeekPending && !trial && startAt > 2 && duration > startAt + 2) player.seek(startAt);
+                    initialSeekPending = false;
                     post({ type: 'ready', duration });
                 });
                 player.on('timeupdate', () => {
+                    if (phase === 'signing' || phase === 'failed' || (resuming && !player.video.currentTime)) return;
+                    resuming = false;
                     const now = Date.now();
                     if (now - lastProgressAt < 1000) return;
                     lastProgressAt = now;
@@ -203,7 +258,9 @@
                     post({ type: 'ended', duration: Number(player.video.duration) || 0 });
                 });
                 player.on('error', () => {
-                    showError('视频加载失败：播放链接可能已失效，请切换其他线路');
+                    // yzmplayer forwards the media element's error, not Hls.ErrorData.
+                    if (phase === 'signing') return;
+                    showError('视频加载失败，请切换其他线路');
                 });
                 player.play();
             } catch (error) {

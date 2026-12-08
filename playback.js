@@ -88,6 +88,29 @@ function normalizeTarget(raw) {
     return url;
 }
 
+// A malformed entry disables the whole VOD policy; never broaden a typo.
+function parseVodOrigins(raw) {
+    const origins = new Set();
+    for (const item of String(raw || '').split(',')) {
+        const value = item.trim();
+        if (!/^https:\/\/[^\s\\/@*?#%]+\/?$/i.test(value)) return new Set();
+        try {
+            const url = new URL(value);
+            if (isBlockedHostname(url.hostname)) return new Set();
+            origins.add(url.origin);
+        } catch { return new Set(); }
+    }
+    return origins;
+}
+
+function vodTarget(raw, origins, base) {
+    if (typeof raw !== 'string' || !raw || raw.length > 4096 || /[\x00-\x20\x7f\\]|\{\$/.test(raw)) throw new Error('播放地址格式不正确');
+    if ((!base && !/^https:\/\//i.test(raw)) || /^(?:[a-z][\w+.-]*:)?\/\/[^/?#]*@/i.test(raw)) throw new Error('只允许无凭据的 HTTPS 地址');
+    const url = new URL(raw, base);
+    if (url.href.length > 4096 || url.protocol !== 'https:' || url.username || url.password || !origins.has(url.origin)) throw new Error('播放地址不在允许名单');
+    return url;
+}
+
 async function assertPublicUrl(raw) {
     const url = normalizeTarget(raw);
     const host = normalizeIp(url.hostname);
@@ -137,7 +160,9 @@ function upstreamHeaders(site, range) {
 
 async function openStream(raw, options) {
     const opts = options || {};
-    let current = await assertPublicUrl(raw);
+    const checked = (value, base) => assertPublicUrl(opts.vodOrigins
+        ? vodTarget(value, opts.vodOrigins, base).href : new URL(value, base).href);
+    let current = opts.vodOrigins ? await checked(raw) : await assertPublicUrl(raw);
     let response = null;
     for (let hop = 0; hop < 6; hop++) {
         response = await axios.request({
@@ -150,11 +175,12 @@ async function openStream(raw, options) {
             timeout: opts.timeout || 20000,
             httpAgent,
             httpsAgent,
+            ...(opts.vodOrigins ? { proxy: false, signal: opts.signal } : {}),
             decompress: false
         });
         if (response.status >= 300 && response.status < 400 && response.headers.location) {
             if (response.data && response.data.destroy) response.data.destroy();
-            current = await assertPublicUrl(new URL(response.headers.location, current.href).href);
+            current = await checked(response.headers.location, current.href);
             continue;
         }
         return { response, finalUrl: current.href };
@@ -185,6 +211,7 @@ function collectStream(stream, maxBytes) {
             chunks.push(chunk);
         });
         stream.on('end', () => resolve(Buffer.concat(chunks)));
+        stream.on('close', () => { if (!stream.readableEnded) reject(new Error('播放列表传输中断')); });
         stream.on('error', reject);
     });
 }
@@ -208,7 +235,53 @@ function rewriteHlsPlaylist(text, baseUrl, makeProxyUrl) {
     }).join('\n');
 }
 
+// VOD accepts a conservative HLS subset. New tags that can direct a player to
+// fetch other resources must not pass through as opaque text.
+const scalarTags = new Set(('EXTM3U EXTINF EXT-X-VERSION EXT-X-TARGETDURATION EXT-X-MEDIA-SEQUENCE EXT-X-DISCONTINUITY-SEQUENCE EXT-X-ENDLIST EXT-X-PLAYLIST-TYPE EXT-X-I-FRAMES-ONLY EXT-X-BYTERANGE EXT-X-DISCONTINUITY EXT-X-PROGRAM-DATE-TIME EXT-X-GAP EXT-X-INDEPENDENT-SEGMENTS EXT-X-BITRATE').split(' '));
+const attributeTags = new Set(('EXT-X-MEDIA EXT-X-STREAM-INF EXT-X-I-FRAME-STREAM-INF EXT-X-KEY EXT-X-MAP EXT-X-SESSION-KEY EXT-X-SESSION-DATA EXT-X-START EXT-X-PART-INF EXT-X-SERVER-CONTROL EXT-X-PART EXT-X-PRELOAD-HINT EXT-X-RENDITION-REPORT EXT-X-SKIP').split(' '));
+function rewriteVodPlaylist(text, base, origins, sign) {
+    const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+    const invalid = () => { throw new Error('不支持的 HLS 播放列表'); };
+    if (lines[0] !== '#EXTM3U' || lines.length > 100000) invalid();
+    let references = 0, signedBytes = 0;
+    const wrap = uri => {
+        if (++references > 20000) invalid();
+        const signed = sign(vodTarget(uri, origins, base).href);
+        signedBytes += signed.length;
+        if (signedBytes > 8 * 1024 * 1024) invalid();
+        return signed;
+    };
+    return lines.map(line => {
+        if (/[\x00-\x1f\x7f]/.test(line)) invalid();
+        line = line.trim();
+        if (!line) return '';
+        if (!line.startsWith('#')) return wrap(line);
+        if (!line.startsWith('#EXT')) return ''; // Drop comments, not media instructions.
+        const colon = line.indexOf(':');
+        const tag = line.slice(1, colon === -1 ? undefined : colon);
+        if (scalarTags.has(tag)) return line;
+        if (!attributeTags.has(tag) || colon < 0) invalid();
+        const attrs = line.slice(colon + 1);
+        const pattern = /([A-Z0-9-]+)=(?:"([^"\r\n]*)"|([^,"\s]+))(,|$)/gy;
+        const output = [], seen = new Set();
+        while (pattern.lastIndex < attrs.length) {
+            const m = pattern.exec(attrs);
+            if (!m || seen.has(m[1])) invalid();
+            seen.add(m[1]);
+            if (m[1] === 'URI') {
+                if (!m[2]) invalid();
+                output.push('URI="' + wrap(m[2]) + '"' + m[4]);
+            } else {
+                if (m[1].endsWith('URI') || m[1].endsWith('URL')) invalid();
+                output.push(m[0]);
+            }
+        }
+        return '#' + tag + ':' + output.join('');
+    }).join('\n');
+}
+
 module.exports = {
+    parseVodOrigins, vodTarget, rewriteVodPlaylist,
     assertPublicUrl,
     isPrivateIp,
     isBlockedHostname,
