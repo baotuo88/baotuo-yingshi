@@ -58,8 +58,13 @@
             <div class="nav-actions">
                 <button v-if="syncAllowed || syncInfo.linked || syncInfo.unlinking" ref="syncTrigger" type="button" class="nav-sync-button" title="设备同步" aria-label="设备同步" @click="openSyncDialog" aria-haspopup="dialog" aria-controls="device-sync-dialog"><svg class="utility-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="14" height="11" rx="2"/><path d="M6 19h6m-3-4v4"/><rect x="16" y="10" width="6" height="11" rx="1.5"/><path d="M18.5 18h1"/></svg><span class="nav-label">设备同步</span><span v-if="syncInfo.pending || syncInfo.unlinking" class="sync-dot" aria-label="有待处理的同步"></span></button>
                 <a v-if="liveEnabled" href="/live" class="nav-live-link" aria-label="电视直播" title="电视直播"><svg class="utility-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="m8 2 4 4 4-4M9 22h6"/><path d="m10 10 5 2.5-5 2.5z"/></svg><span class="nav-label">直播</span></a>
+                <details class="nav-more" ref="navMore" @keydown.esc.stop.prevent="$refs.navMore.open = false; $refs.moreToggle.focus()">
+                    <summary ref="moreToggle" title="更多功能" aria-label="更多功能"><svg class="utility-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span class="nav-label">更多</span></summary>
+                    <div class="nav-more-panel" @click="$refs.navMore.open = false">
                 <button id="pwa-install" class="pwa-install-btn" type="button" hidden aria-label="安装应用" title="安装应用"><svg class="utility-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span class="nav-label">安装</span></button>
                 <a href="/admin.html" target="_blank" rel="noopener" class="nav-admin-link" aria-label="管理后台（新窗口）" title="管理后台"><svg class="utility-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h3m4 0h9"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="nav-label">管理</span></a>
+                    </div>
+                </details>
             </div>
         </nav>
 
@@ -195,6 +200,12 @@
                     </div>
                 </div>
             </div>
+
+            <section v-if="Object.values(listStatus).includes('loading') || (Object.values(listStatus).includes('error') && tmdbConfigured !== false)" class="recommendation-state" aria-label="推荐加载状态">
+                <p v-if="Object.values(listStatus).includes('loading')" role="status"><span class="loading-dot" aria-hidden="true"></span>正在获取推荐片单…</p>
+                <div v-if="!movieList.length && !tvList.length && !list_cn.length && Object.values(listStatus).includes('loading')" class="recommendation-skeleton" aria-hidden="true"><span v-for="n in 6" :key="n"></span></div>
+                <div v-if="Object.values(listStatus).includes('error') && tmdbConfigured !== false" class="recommendation-retry" role="status"><span>{{ Object.keys(listStatus).filter(key => listStatus[key] === 'error').map(key => listLabels[key]).join('、') }}暂未加载成功。已显示的内容和搜索仍可使用。</span><button type="button" @click="fetchAllLists(true)" :disabled="Object.values(listStatus).includes('loading')">重新加载</button></div>
+            </section>
 
             <!-- 3. TMDb Movies -->
             <div class="section-container animate__animated animate__fadeInUp" v-if="movieList.length > 0">
@@ -468,7 +479,7 @@
         </div>
 
         <div class="footer">
-            <div>kk爱吃王哥呆阿龟头 设计编写</div>
+            <div>宝拓影视 · 发现想看的故事</div>
             <div style="font-size:10px; margin-top:5px; opacity:0.5;">Data provided by TMDb &amp; Maccms APIs · <a href="/status" class="footer-link">服务状态</a></div>
         </div>
 
@@ -1017,7 +1028,7 @@
                     nowPlayingList: [], topRatedList: [], airingTodayList: [],
                     showDetail: false, currentGroup: null, currentSource: null,
                     episodeList: [], currentUrl: '', loadingDetail: false,
-                    imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0, heroLoading: true, heroError: false, tmdbConfigured: null,
+                    imageMap: {}, fallbackMap: {}, heroList: [], heroIndex: 0, scrollY: 0, heroLoading: true, heroError: false, tmdbConfigured: null, listStatus: {}, listLabels: {},
                     hotList: [],
                     activeTab: 'video', cloudEnabled: false, liveEnabled: false, cloudLoading: false,
                     cloudResults: [], cloudMessage: '', cloudError: '', cloudTypes: {}, cloudFilter: 'all',
@@ -1064,6 +1075,8 @@
                 this.syncNetworkHandler = () => { this.syncOnline = navigator.onLine !== false; };
                 window.addEventListener('online', this.syncNetworkHandler);
                 window.addEventListener('offline', this.syncNetworkHandler);
+                this.navDismiss = event => { if (this.$refs.navMore && !this.$refs.navMore.contains(event.target)) this.$refs.navMore.open = false; };
+                document.addEventListener('click', this.navDismiss);
                 this.loadPlayerPrefs();
                 this.fetchHero();
                 this.fetchAllLists();
@@ -1079,6 +1092,7 @@
                 });
             },
             beforeUnmount() {
+                document.removeEventListener('click', this.navDismiss);
                 this.resetFallback(); ++this.detailSeq;
                 if (this.cleanupSync) this.cleanupSync();
                 window.removeEventListener('online', this.syncNetworkHandler);
@@ -1553,23 +1567,34 @@
                     else alert('您的浏览器不支持网页直接投屏，请使用浏览器菜单中的投射功能。');
                 },
 
-                fetchAllLists() {
-                    const load = (path, key) => fetch(TMDB_BASE_URL + path)
-                        .then(res => res.json())
-                        .then(data => {
-                            if (Array.isArray(data.results)) this[key] = data.results.filter(item => item.poster_path);
-                        })
-                        .catch(() => {});
-                    Promise.all([
-                        load('/trending/movie/week?language=zh-CN', 'movieList'),
-                        load('/trending/tv/week?language=zh-CN', 'tvList'),
-                        load('/discover/tv?with_origin_country=CN&sort_by=popularity.desc&language=zh-CN', 'list_cn'),
-                        load('/discover/tv?with_origin_country=KR|JP&sort_by=popularity.desc&language=zh-CN', 'list_krjp'),
-                        load('/discover/movie?with_origin_country=HK|TW&sort_by=popularity.desc&language=zh-CN', 'list_hktw'),
-                        load(`/movie/now_playing?language=zh-CN&region=${this.tmdbRegion}&page=1`, 'nowPlayingList'),
-                        load('/movie/top_rated?language=zh-CN&page=1', 'topRatedList'),
-                        load('/tv/airing_today?language=zh-CN&timezone=Asia%2FShanghai&page=1', 'airingTodayList')
-                    ]).finally(() => this.refreshHotRows());
+                async fetchAllLists(failedOnly = false) {
+                    const lists = [
+                        ['/trending/movie/week?language=zh-CN', 'movieList', '热门电影'],
+                        ['/trending/tv/week?language=zh-CN', 'tvList', '热门剧集'],
+                        ['/discover/tv?with_origin_country=CN&sort_by=popularity.desc&language=zh-CN', 'list_cn', '华语剧场'],
+                        ['/discover/tv?with_origin_country=KR|JP&sort_by=popularity.desc&language=zh-CN', 'list_krjp', '日韩剧集'],
+                        ['/discover/movie?with_origin_country=HK|TW&sort_by=popularity.desc&language=zh-CN', 'list_hktw', '港台电影'],
+                        [`/movie/now_playing?language=zh-CN&region=${this.tmdbRegion}&page=1`, 'nowPlayingList', '正在热映'],
+                        ['/movie/top_rated?language=zh-CN&page=1', 'topRatedList', '高分佳作'],
+                        ['/tv/airing_today?language=zh-CN&timezone=Asia%2FShanghai&page=1', 'airingTodayList', '今日更新']
+                    ];
+                    await Promise.all(lists.map(async ([path, key, label]) => {
+                        this.listLabels[key] = label;
+                        if (this.listStatus[key] === 'loading' || (failedOnly && this.listStatus[key] !== 'error')) return;
+                        this.listStatus[key] = 'loading';
+                        const request = new AbortController();
+                        const timer = setTimeout(() => request.abort(), 12000);
+                        try {
+                            const res = await fetch(TMDB_BASE_URL + path, { signal: request.signal });
+                            if (!res.ok) throw Error('recommendation unavailable');
+                            const data = await res.json();
+                            if (!Array.isArray(data.results)) throw Error('invalid recommendations');
+                            this[key] = data.results.filter(item => item.poster_path);
+                            this.listStatus[key] = 'ready';
+                            this.refreshHotRows();
+                        } catch (e) { this.listStatus[key] = 'error'; }
+                        finally { clearTimeout(timer); }
+                    }));
                 },
 
                 refreshHotRows() {

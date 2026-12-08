@@ -39,6 +39,26 @@ test('native dialog uses showModal and restores launcher focus on close, with se
     ctx.openSyncDialog(); launcher.isConnected = false;
     ctx.onSyncDialogClose(); assert.equal(fallback, 1);
 });
+test('failed recommendation rows can be retried without reloading successful rows', async () => {
+    const calls = []; let retry = false;
+    const {ctx} = page(async url => {
+        calls.push(url);
+        const fail = url.includes('/trending/tv/') && !retry;
+        return { ok: !fail, json: async () => ({ results: [{ id: 1, poster_path: '/poster.jpg' }] }) };
+    });
+    ctx.refreshHotRows = () => {};
+    await ctx.fetchAllLists();
+    assert.equal(calls.length, 8);
+    assert.equal(ctx.listStatus.tvList, 'error');
+    assert.equal(ctx.listStatus.movieList, 'ready');
+    const movies = ctx.movieList;
+    retry = true;
+    await ctx.fetchAllLists(true);
+    assert.equal(calls.length, 9);
+    assert.equal(ctx.listStatus.tvList, 'ready');
+    assert.equal(ctx.movieList, movies);
+});
+
 test('a modal interior click does not dismiss, backdrop click does', () => {
     const {ctx} = page(); let closed = 0;
     const modal = { getBoundingClientRect: () => ({left: 10, right: 90, top: 10, bottom: 90}) };

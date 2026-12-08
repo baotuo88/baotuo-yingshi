@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'baotuo-video-shell-v9';
+const CACHE_NAME = 'baotuo-video-shell-v10';
 const CORE_ASSETS = [
     '/',
     '/style.css',
