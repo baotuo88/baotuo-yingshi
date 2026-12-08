@@ -1066,6 +1066,7 @@
                 document.addEventListener('slid.bs.carousel', this.handleHeroSlide);
                 window.addEventListener('keydown', (e) => {
                     if (e.key !== 'Escape' || this.$refs.syncDialog?.open) return;
+                    if (this.$refs.navMore?.open) { this.$refs.navMore.open = false; this.$refs.moreToggle?.focus(); return; }
                     if (this.skipEditorOpen) this.skipEditorOpen = false;
                     else if (this.personOpen) this.closePerson();
                     else if (this.calendarOpen) this.closeCalendar();
